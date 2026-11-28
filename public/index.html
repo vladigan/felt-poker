@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0b1410">
+<link rel="manifest" href="/manifest.json">
+<title>Felt</title>
+<style>
+:root{--bg:#0b1410;--felt:#14532d;--felt2:#0f3d22;--ink:#ecfdf5;--mute:#9ca3af;--gold:#f5c451;--red:#ef4444;--card:#fff;--line:#1f2937}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system,sans-serif}
+button,input{font:inherit}button{background:var(--gold);color:#111;border:0;border-radius:10px;padding:10px 14px;font-weight:600;cursor:pointer}
+button.ghost{background:#1f2937;color:var(--ink)}button.red{background:var(--red);color:#fff}button:disabled{opacity:.4}
+input{background:#111827;color:var(--ink);border:1px solid #374151;border-radius:10px;padding:10px;width:100%}
+.wrap{max-width:720px;margin:0 auto;padding:16px}.row{display:flex;gap:8px;align-items:center}.grow{flex:1}
+.card{background:#111827;border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0}
+h1{font-size:22px;margin:4px 0}h2{font-size:16px;margin:0 0 8px}.mute{color:var(--mute);font-size:13px}.err{color:var(--red);min-height:20px}
+.hidden{display:none!important}.pill{background:#1f2937;border-radius:999px;padding:3px 10px;font-size:13px}
+.table{position:relative;background:radial-gradient(ellipse at center,var(--felt),var(--felt2));border:8px solid #3f2a14;border-radius:200px;height:340px;margin:18px 4px 8px}
+.board{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);text-align:center}
+.seat{position:absolute;width:96px;transform:translate(-50%,-50%);text-align:center;font-size:12px}
+.seat .box{background:#0b1410ee;border:2px solid #374151;border-radius:10px;padding:4px}
+.seat.turn .box{border-color:var(--gold);box-shadow:0 0 12px var(--gold)}.seat.folded{opacity:.45}.seat.me .box{border-color:#60a5fa}
+.seat .bet{color:var(--gold);font-weight:700;height:16px}.empty .box{border-style:dashed;cursor:pointer;color:var(--mute)}
+.c{display:inline-block;background:var(--card);color:#111;border-radius:5px;padding:2px 4px;margin:1px;font-weight:700;min-width:26px;font-size:14px}
+.c.r{color:#dc2626}.c.back{background:repeating-linear-gradient(45deg,#1e3a8a,#1e3a8a 3px,#1e40af 3px,#1e40af 6px);color:transparent}
+.dealer{background:#fff;color:#111;border-radius:50%;width:18px;height:18px;display:inline-block;font-size:11px;font-weight:800;line-height:18px}
+.actions{position:sticky;bottom:0;background:var(--bg);padding:10px 0 calc(10px + env(safe-area-inset-bottom))}
+.log{font-size:12px;color:var(--mute);max-height:120px;overflow:auto}.chat{max-height:140px;overflow:auto;font-size:13px}
+table.t{width:100%;border-collapse:collapse;font-size:13px}table.t td,table.t th{padding:6px;border-bottom:1px solid var(--line);text-align:left}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <!-- AUTH -->
+  <div id="auth" class="hidden">
+    <h1>♠ Felt</h1><p class="mute">Private poker with friends. Play chips only.</p>
+    <div class="card"><h2>Log in</h2>
+      <input id="lu" placeholder="Username" autocapitalize="off"><br><br>
+      <input id="lp" type="password" placeholder="Password"><br><br>
+      <button onclick="doLogin()">Log in</button></div>
+    <div class="card"><h2>New here? Join with an invite</h2>
+      <input id="si" placeholder="Invite code"><br><br>
+      <input id="su" placeholder="Pick a username" autocapitalize="off"><br><br>
+      <input id="sp" type="password" placeholder="Password (6+)"><br><br>
+      <button onclick="doSignup()">Create account</button></div>
+    <div class="err" id="aerr"></div>
+  </div>
+
+  <!-- LOBBY -->
+  <div id="lobby" class="hidden">
+    <div class="row"><h1 class="grow">♠ Felt</h1><span class="pill" id="who"></span></div>
+    <div class="card row"><div class="grow"><div class="mute">Your chips</div><div style="font-size:26px;font-weight:800" id="bal"></div></div>
+      <button class="ghost" onclick="logout()">Log out</button></div>
+    <div class="card"><h2>Invite friends</h2>
+      <div class="row"><input id="invlink" readonly><button onclick="copy('invlink')">Copy</button></div>
+      <div class="mute">Anyone who signs up with your link is tracked as your referral.</div></div>
+    <div class="card"><h2>Join a room</h2>
+      <div class="row"><input id="joincode" placeholder="Room code"><button onclick="goRoom($('#joincode').value)">Join</button></div>
+      <div id="rooms" style="margin-top:10px"></div></div>
+    <div class="card"><h2>Create a room</h2>
+      <input id="rn" placeholder="Room name"><br><br>
+      <div class="row"><input id="rsb" type="number" placeholder="Small blind" value="5"><input id="rbb" type="number" placeholder="Big blind" value="10"></div><br>
+      <div class="row"><input id="rmin" type="number" placeholder="Min buy-in" value="200"><input id="rmax" type="number" placeholder="Max buy-in" value="2000"></div><br>
+      <div class="row houseOnly hidden"><input id="rrake" type="number" step="0.5" placeholder="Rake % (default 5)"><input id="rcap" type="number" placeholder="Rake cap (chips)"></div><br class="houseOnly hidden">
+      <div class="row"><input id="rseats" type="number" placeholder="Seats" value="9"><label class="row" style="white-space:nowrap"><input type="checkbox" id="rpriv" checked style="width:auto"> Private</label></div><br>
+      <button onclick="createRoom()">Create</button><div class="err" id="rerr"></div></div>
+    <div class="card hidden" id="houseCard"><h2>House revenue (rake)</h2>
+      <div class="row" id="rakeStats"></div>
+      <table class="t" id="rakeRooms" style="margin-top:8px"></table>
+      <h2 style="margin-top:14px">Agents</h2>
+      <div id="agentStatus" class="mute"></div>
+      <div class="row" style="margin-top:8px"><button class="ghost" onclick="runAgent('integrity')">Run integrity check</button><button class="ghost" onclick="runAgent('daily')">Run daily report</button></div>
+      <div id="flags" style="margin-top:8px"></div></div>
+    <div class="card hidden" id="adminCard"><h2>House panel</h2>
+      <table class="t" id="users"></table>
+      <h2 style="margin-top:14px">Chip history</h2><div class="log" id="ledger" style="max-height:220px"></div></div>
+  </div>
+
+  <!-- TABLE -->
+  <div id="room" class="hidden">
+    <div class="row"><button class="ghost" onclick="toLobby()">←</button><div class="grow"><b id="tname"></b> <span class="mute" id="tinfo"></span></div><span class="pill" id="tbal"></span></div>
+    <div class="row" style="margin-top:8px"><input id="roomlink" readonly><button class="ghost" onclick="copy('roomlink')">Copy link</button></div>
+    <div class="table" id="felt"><div class="board"><div id="boardCards"></div><div id="pot" style="margin-top:6px;font-weight:700"></div><div id="winmsg" style="color:var(--gold);font-size:13px"></div></div></div>
+    <div class="actions" id="actions"></div>
+    <div class="card"><div class="row"><input id="chatIn" placeholder="Say something" onkeydown="if(event.key==='Enter')sendChat()"><button class="ghost" onclick="sendChat()">Send</button></div>
+      <div class="chat" id="chat"></div></div>
+    <div class="card"><div class="log" id="log"></div></div>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+let token = localStorage.getItem('felt_token'), me = null, sock = null, view = null, tick = null;
+const show = id => ['auth','lobby','room'].forEach(x => $('#'+x).classList.toggle('hidden', x !== id));
+const api = async (url, body) => {
+  const r = await fetch(url, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: body && JSON.stringify(body) });
+  const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Error'); return j;
+};
+const copy = id => { const el = $('#'+id); el.select(); navigator.clipboard?.writeText(el.value); };
+const params = new URLSearchParams(location.search);
+if (params.get('invite')) $('#si').value = params.get('invite');
+
+async function doLogin(){ try{ const r = await api('/api/login',{username:$('#lu').value,password:$('#lp').value}); setSession(r);}catch(e){$('#aerr').textContent=e.message} }
+async function doSignup(){ try{ const r = await api('/api/signup',{invite:$('#si').value,username:$('#su').value,password:$('#sp').value}); setSession(r);}catch(e){$('#aerr').textContent=e.message} }
+function setSession(r){ token=r.token; localStorage.setItem('felt_token',token); boot(); }
+function logout(){ localStorage.removeItem('felt_token'); location.href='/'; }
+
+async function boot(){
+  if (!token) return show('auth');
+  try { me = await api('/api/me'); } catch { return show('auth'); }
+  sock = io({ auth: { token } });
+  sock.on('table', v => { view = v; renderTable(); });
+  sock.on('connect', () => { if (sock.room) sock.emit('join', sock.room, r => r.balance != null && setBal(r.balance)); });
+  const room = params.get('room');
+  room ? goRoom(room) : toLobby();
+}
+function setBal(b){ me.balance=b; $('#bal').textContent=b.toLocaleString(); $('#tbal').textContent='Bank '+b.toLocaleString(); }
+
+async function toLobby(){
+  sock.room = null; history.replaceState(null,'','/'); show('lobby');
+  me = await api('/api/me'); setBal(me.balance);
+  $('#who').textContent = me.username + (me.isAdmin ? ' · house' : '');
+  $('#invlink').value = location.origin + '/?invite=' + me.inviteCode;
+  const rooms = await api('/api/rooms');
+  $('#rooms').innerHTML = rooms.map(r => `<div class="row" style="margin:6px 0"><div class="grow"><b>${esc(r.name)}</b> <span class="mute">${r.sb}/${r.bb} · ${r.players}/${r.maxSeats} seated${r.private?' · private':''}</span></div><button class="ghost" onclick="goRoom('${r.code}')">Open</button></div>`).join('') || '<div class="mute">No public rooms. Ask for a room link or create one.</div>';
+  if (me.isAdmin) loadAdmin();
+}
+async function createRoom(){
+  try { const r = await api('/api/rooms',{name:$('#rn').value,sb:$('#rsb').value,bb:$('#rbb').value,minBuy:$('#rmin').value,maxBuy:$('#rmax').value,maxSeats:$('#rseats').value,isPrivate:$('#rpriv').checked,rakePct:$('#rrake').value,rakeCap:$('#rcap').value}); goRoom(r.code); }
+  catch(e){ $('#rerr').textContent=e.message }
+}
+async function loadHouse(){
+  const d = await api('/api/admin/house');
+  const stat = (l, x) => `<div class="grow"><div class="mute">${l}</div><b style="font-size:20px">${x.r.toLocaleString()}</b><div class="mute">${x.n} hands</div></div>`;
+  $('#rakeStats').innerHTML = stat('Today', d.today) + stat('7 days', d.week) + stat('All time', d.allTime);
+  $('#rakeRooms').innerHTML = '<tr><th>Room (7d)</th><th>Hands</th><th>Rake</th></tr>' + d.byRoom.map(r => `<tr><td>${esc(r.name)}</td><td>${r.hands}</td><td>${r.rake.toLocaleString()}</td></tr>`).join('');
+  const i = d.integrity, dl = d.daily;
+  $('#agentStatus').innerHTML = `Integrity: ${i ? new Date(i.ts).toLocaleString() + ' · ' + i.body.flags.length + ' flag(s)' : 'not run yet'}<br>Daily report: ${dl ? new Date(dl.ts).toLocaleString() + ` · ${dl.body.hands} hands, ${dl.body.rake} rake, ${dl.body.activePlayers} players` : 'not run yet'}`;
+  $('#flags').innerHTML = (i?.body.flags || []).map(f => `<div style="color:${f.severity==='high'?'var(--red)':'var(--gold)'}">⚠ ${esc(f.msg)}</div>`).join('') || (i ? '<div class="mute">✓ All chips accounted for, no suspicious patterns.</div>' : '');
+}
+async function runAgent(a){ try { await api('/api/admin/run/' + a, {}); loadHouse(); } catch(e){ alertMsg(e.message); } }
+async function loadAdmin(){
+  $('#adminCard').classList.remove('hidden'); $('#houseCard').classList.remove('hidden');
+  document.querySelectorAll('.houseOnly').forEach(e => e.classList.remove('hidden'));
+  loadHouse();
+  const { users, ledger } = await api('/api/admin/users');
+  const byId = Object.fromEntries(users.map(u => [u.id, u.username]));
+  $('#users').innerHTML = '<tr><th>Player</th><th>Chips</th><th>Invited by</th><th></th></tr>' + users.map(u => `<tr><td>${esc(u.username)}${u.is_admin?' (house)':''}</td><td>${u.balance.toLocaleString()}</td><td>${esc(byId[u.referred_by]||'—')}</td>
+    <td class="row"><input id="g${u.id}" type="number" placeholder="+/-" style="width:80px"><button onclick="grant(${u.id})">Give</button></td></tr>`).join('');
+  $('#ledger').innerHTML = ledger.map(l => `<div>${new Date(l.ts).toLocaleString()} · ${esc(l.username)} · ${l.delta>0?'+':''}${l.delta} · ${esc(l.reason)}</div>`).join('');
+}
+async function grant(id){ try{ await api('/api/admin/grant',{userId:id,amount:$('#g'+id).value}); loadAdmin(); toLobbyBal(); }catch(e){ alertMsg(e.message) } }
+async function toLobbyBal(){ me = await api('/api/me'); setBal(me.balance); }
+function alertMsg(m){ $('#rerr').textContent = m; setTimeout(()=>$('#rerr').textContent='',4000); }
+
+function goRoom(code){
+  code = String(code||'').trim().toUpperCase(); if(!code) return;
+  sock.emit('join', code, r => {
+    if (r.error) { show('lobby'); return alertMsg(r.error); }
+    sock.room = code; setBal(r.balance); history.replaceState(null,'','/?room='+code); show('room');
+    $('#roomlink').value = location.origin + '/?room=' + code;
+  });
+}
+const emit = (ev, data) => new Promise(res => sock.emit(ev, data, r => { if (r.error) flash(r.error); else if (r.balance!=null) setBal(r.balance); res(r); }));
+function flash(m){ $('#winmsg').textContent = m; }
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const SUIT = { s:'♠', h:'♥', d:'♦', c:'♣' };
+const card = c => c === 'X' ? '<span class="c back">XX</span>' : `<span class="c ${'hd'.includes(c[1])?'r':''}">${c[0]==='T'?'10':c[0]}${SUIT[c[1]]}</span>`;
+
+function seatPos(i, n){ const a = Math.PI/2 + (2*Math.PI*i)/n; return { x: 50 + 44*Math.cos(a), y: 50 + 42*Math.sin(a) }; }
+
+function renderTable(){
+  const v = view; if (!v) return;
+  $('#tname').textContent = v.name; $('#tinfo').textContent = `${v.sb}/${v.bb} · buy-in ${v.minBuy}-${v.maxBuy} · rake ${v.rakePct}% (cap ${v.rakeCap})`;
+  const felt = $('#felt'); felt.querySelectorAll('.seat').forEach(e => e.remove());
+  const n = v.seats.length, h = v.hand;
+  // rotate so my seat is at the bottom
+  const off = v.mySeat >= 0 ? v.mySeat : 0;
+  v.seats.forEach((s, i) => {
+    const p = seatPos((i - off + n) % n, n);
+    const el = document.createElement('div');
+    el.style.left = p.x + '%'; el.style.top = p.y + '%';
+    if (!s) {
+      el.className = 'seat empty';
+      el.innerHTML = `<div class="box">${v.mySeat < 0 ? 'Sit here' : 'Open'}</div>`;
+      if (v.mySeat < 0) el.onclick = () => { const amt = prompt(`Buy-in (${v.minBuy}-${v.maxBuy})`, v.maxBuy); if (amt) emit('sit', { seat: i, amount: Number(amt) }); };
+    } else {
+      el.className = 'seat' + (h && h.toAct === i ? ' turn' : '') + (s.folded ? ' folded' : '') + (i === v.mySeat ? ' me' : '');
+      const cards = Array.isArray(s.cards) ? s.cards.map(card).join('') : s.cards === 'hidden' && !s.folded ? card('X') + card('X') : '';
+      el.innerHTML = `<div class="bet">${s.bet || ''}</div><div class="box">${v.dealer === i ? '<span class="dealer">D</span> ' : ''}<b>${esc(s.name)}</b><br>${s.stack.toLocaleString()}${s.allIn ? ' · ALL-IN' : ''}${s.sittingOut ? ' · away' : ''}<div>${cards}</div></div>`;
+    }
+    felt.appendChild(el);
+  });
+  $('#boardCards').innerHTML = h ? h.board.map(card).join('') : '<span class="mute">Waiting for 2+ players…</span>';
+  $('#pot').textContent = h ? 'Pot ' + h.pot.toLocaleString() + (h.done && h.rake ? ` · rake ${h.rake}` : '') : '';
+  $('#winmsg').textContent = h && h.done ? h.winners.map(w => `${v.seats[w.seat]?.name || 'Player'} wins ${w.amount}${w.hand ? ' — ' + w.hand : ''}`).join(' · ') : '';
+  $('#log').innerHTML = v.log.slice().reverse().map(esc).join('<br>');
+  $('#chat').innerHTML = v.chat.slice().reverse().map(c => `<div><b>${esc(c.name)}:</b> ${esc(c.text)}</div>`).join('');
+  renderActions();
+}
+
+function renderActions(){
+  const v = view, h = v.hand, a = $('#actions'), mine = v.seats[v.mySeat];
+  clearInterval(tick);
+  if (v.mySeat < 0) { a.innerHTML = '<div class="mute">Tap an open seat to sit down.</div>'; return; }
+  const base = `<div class="row" style="margin-top:8px"><button class="ghost" onclick="topup()">Add chips</button>${mine.sittingOut ? '<button onclick="emit(\'back\')">I\'m back</button>' : '<button class="ghost" onclick="emit(\'sitout\')">Sit out</button>'}<button class="ghost" onclick="emit(\'leave\')">Leave seat</button></div>`;
+  if (!h || h.done || h.toAct !== v.mySeat) { a.innerHTML = (h && !h.done ? `<div class="mute">Waiting on ${esc(v.seats[h.toAct]?.name || '…')} <span id="clock"></span></div>` : '') + base; startClock(); return; }
+  const maxTo = mine.bet + mine.stack;
+  const minTo = Math.min(h.minRaiseTo, maxTo);
+  const potTo = Math.min(maxTo, h.currentBet + h.pot + h.toCall);
+  a.innerHTML = `<div class="row"><b class="grow">Your turn</b><span id="clock" class="mute"></span></div>
+    <div class="row" style="margin:8px 0"><input id="raiseAmt" type="range" min="${minTo}" max="${maxTo}" value="${minTo}" oninput="$('#raiseVal').value=this.value" class="grow"><input id="raiseVal" type="number" value="${minTo}" style="width:90px"></div>
+    <div class="row" style="flex-wrap:wrap">
+      <button class="red" onclick="act('fold')">Fold</button>
+      ${h.toCall ? `<button onclick="act('call')">Call ${Math.min(h.toCall, mine.stack)}</button>` : `<button onclick="act('check')">Check</button>`}
+      ${maxTo > h.currentBet ? `<button onclick="act('raise',$('#raiseVal').value)">${h.currentBet ? 'Raise' : 'Bet'}</button>
+      <button class="ghost" onclick="$('#raiseVal').value=${potTo}">Pot</button><button class="ghost" onclick="$('#raiseVal').value=${maxTo}">All-in</button>` : ''}
+    </div>` + base;
+  startClock();
+}
+function startClock(){ const h = view.hand; if (!h || h.done) return; tick = setInterval(() => { const c = $('#clock'); if (c) c.textContent = Math.max(0, Math.ceil((h.deadline - Date.now())/1000)) + 's'; }, 250); }
+function act(type, amount){ emit('action', { type, amount: Number(amount) || 0 }); }
+function topup(){ const amt = prompt('How many chips to add from your bank?', view.maxBuy - view.seats[view.mySeat].stack); if (amt) emit('topup', { amount: Number(amt) }); }
+function sendChat(){ const t = $('#chatIn').value.trim(); if (t) { sock.emit('chat', t); $('#chatIn').value = ''; } }
+boot();
+</script>
+</body>
+</html>
