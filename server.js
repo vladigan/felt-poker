@@ -2,7 +2,8 @@ const express = require('express');
 const http = require('http');
 const path = require('path');
 const { Server } = require('socket.io');
-const { q, code, createUser, adjust, login, refundAllSeats } = require('./db');
+const { db, q, code, createUser, adjust, login, refundAllSeats, getSetting, setSetting, useToken, sessionFor } = require('./db');
+const tg = require('./telegram');
 const { Table } = require('./engine');
 const agents = require('./agents');
 
@@ -11,6 +12,12 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
 app.use(express.json());
+// remember the public address (for links the Telegram bot sends)
+app.use((req, res, next) => {
+  if (!getSetting('public_url') && req.headers.host && !/^(localhost|127\.)/.test(req.headers.host))
+    setSetting('public_url', `${req.headers['x-forwarded-proto'] || 'https'}://${req.headers.host}`);
+  next();
+});
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ---------- bootstrap: admin account + tables ----------
@@ -41,7 +48,7 @@ const auth = (req, res, next) => {
 };
 const admin = (req, res, next) => req.user.is_admin ? next() : res.status(403).json({ error: 'House only' });
 const fail = (res, e) => res.status(400).json({ error: e.message || String(e) });
-const pub = u => ({ id: u.id, username: u.username, balance: u.balance, inviteCode: u.invite_code, isAdmin: !!u.is_admin });
+const pub = u => ({ id: u.id, username: u.username, balance: u.balance, inviteCode: u.invite_code, isAdmin: !!u.is_admin, telegram: u.tg_username ? '@' + u.tg_username : (u.tg_chat_id ? 'linked' : null), telegramReady: tg.status().connected });
 
 app.post('/api/signup', (req, res) => {
   try {
@@ -61,6 +68,14 @@ app.post('/api/login', (req, res) => {
   s ? res.json({ token: s.token, user: pub(s.user) }) : res.status(401).json({ error: 'Wrong username or password' });
 });
 app.get('/api/me', auth, (req, res) => res.json(pub(req.user)));
+app.post('/api/magic', (req, res) => {
+  const t = useToken(String(req.body.token || ''), 'login');
+  if (!t) return res.status(400).json({ error: 'Login link expired. Send /login to the bot again.' });
+  res.json({ token: sessionFor(t.user_id), user: pub(q.userById.get(t.user_id)) });
+});
+app.post('/api/telegram/link', auth, (req, res) => { try { res.json({ url: tg.linkUrl(req.user.id) }); } catch (e) { fail(res, e); } });
+app.post('/api/chips/request', auth, (req, res) => { try { tg.createRequest(req.user.id, req.body.amount, req.body.note); res.json({ ok: true }); } catch (e) { fail(res, e); } });
+app.get('/api/chips/requests', auth, (req, res) => res.json(db.prepare('SELECT * FROM chip_requests WHERE user_id=? ORDER BY id DESC LIMIT 10').all(req.user.id)));
 app.get('/api/rooms', auth, (req, res) => {
   res.json([...tables.values()].filter(t => !t.isPrivate || req.user.is_admin).map(t => ({
     code: t.code, name: t.name, sb: t.sb, bb: t.bb, private: t.isPrivate,
@@ -83,7 +98,21 @@ app.post('/api/rooms', auth, (req, res) => {
   } catch (e) { fail(res, e); }
 });
 app.get('/api/admin/users', auth, admin, (req, res) => res.json({ users: q.users.all(), ledger: q.ledger.all() }));
-app.get('/api/admin/house', auth, admin, (req, res) => res.json(agents.dashboard()));
+app.get('/api/admin/house', auth, admin, (req, res) => res.json({ ...agents.dashboard(), telegram: tg.status(),
+  requests: db.prepare("SELECT r.*, u.username FROM chip_requests r JOIN users u ON u.id=r.user_id WHERE r.status='pending' ORDER BY r.id").all() }));
+app.post('/api/admin/requests/:id', auth, admin, (req, res) => { try { res.json(tg.decide(Number(req.params.id), !!req.body.approve, req.user.id)); } catch (e) { fail(res, e); } });
+app.post('/api/admin/telegram', auth, admin, async (req, res) => {
+  try { const name = await tg.start(String(req.body.token || '').trim()); setSetting('telegram_token', String(req.body.token).trim()); res.json({ botName: name }); }
+  catch (e) { fail(res, e); }
+});
+// one-click update: pull the latest code, then exit so systemd restarts on the new version
+app.post('/api/admin/update', auth, admin, (req, res) => {
+  require('child_process').exec('git pull --ff-only && npm install --omit=dev', { cwd: __dirname }, (err, out, errOut) => {
+    if (err) return res.status(500).json({ error: (errOut || err.message).slice(-500) });
+    res.json({ ok: true, log: out.slice(-500) });
+    setTimeout(() => process.exit(0), 500);
+  });
+});
 app.post('/api/admin/run/:agent', auth, admin, (req, res) => {
   try { res.json(agents.run(req.params.agent)); } catch (e) { fail(res, e); }
 });
@@ -130,4 +159,5 @@ io.on('connection', sock => {
 });
 
 agents.start(tables);
+tg.start().then(n => n && console.log('Telegram bot @' + n)).catch(e => console.error(e.message));
 server.listen(PORT, () => console.log(`Felt running on :${PORT}`));

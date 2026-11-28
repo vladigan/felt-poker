@@ -53,6 +53,10 @@ table.t{width:100%;border-collapse:collapse;font-size:13px}table.t td,table.t th
     <div class="row"><h1 class="grow">♠ Felt</h1><span class="pill" id="who"></span></div>
     <div class="card row"><div class="grow"><div class="mute">Your chips</div><div style="font-size:26px;font-weight:800" id="bal"></div></div>
       <button class="ghost" onclick="logout()">Log out</button></div>
+    <div class="card"><h2>Need chips?</h2>
+      <div class="row"><input id="reqAmt" type="number" placeholder="Amount" style="width:110px"><input id="reqNote" placeholder="Note (optional)"><button onclick="requestChips()">Request</button></div>
+      <div class="mute" id="reqList" style="margin-top:6px"></div></div>
+    <div class="card" id="tgCard"><h2>Telegram</h2><div id="tgStatus" class="mute"></div></div>
     <div class="card"><h2>Invite friends</h2>
       <div class="row"><input id="invlink" readonly><button onclick="copy('invlink')">Copy</button></div>
       <div class="mute">Anyone who signs up with your link is tracked as your referral.</div></div>
@@ -66,13 +70,17 @@ table.t{width:100%;border-collapse:collapse;font-size:13px}table.t td,table.t th
       <div class="row houseOnly hidden"><input id="rrake" type="number" step="0.5" placeholder="Rake % (default 5)"><input id="rcap" type="number" placeholder="Rake cap (chips)"></div><br class="houseOnly hidden">
       <div class="row"><input id="rseats" type="number" placeholder="Seats" value="9"><label class="row" style="white-space:nowrap"><input type="checkbox" id="rpriv" checked style="width:auto"> Private</label></div><br>
       <button onclick="createRoom()">Create</button><div class="err" id="rerr"></div></div>
+    <div class="card hidden" id="reqCard"><h2>Chip requests</h2><div id="pending"></div></div>
     <div class="card hidden" id="houseCard"><h2>House revenue (rake)</h2>
       <div class="row" id="rakeStats"></div>
       <table class="t" id="rakeRooms" style="margin-top:8px"></table>
       <h2 style="margin-top:14px">Agents</h2>
       <div id="agentStatus" class="mute"></div>
       <div class="row" style="margin-top:8px"><button class="ghost" onclick="runAgent('integrity')">Run integrity check</button><button class="ghost" onclick="runAgent('daily')">Run daily report</button></div>
-      <div id="flags" style="margin-top:8px"></div></div>
+      <div id="flags" style="margin-top:8px"></div>
+      <h2 style="margin-top:14px">Telegram bot</h2><div id="tgAdmin" class="mute"></div>
+      <div class="row" style="margin-top:6px"><input id="tgToken" placeholder="Bot token from @BotFather"><button class="ghost" onclick="saveTg()">Save</button></div>
+      <h2 style="margin-top:14px">Server</h2><button class="ghost" onclick="updateServer()">Update to latest version</button> <span class="mute" id="updMsg"></span></div>
     <div class="card hidden" id="adminCard"><h2>House panel</h2>
       <table class="t" id="users"></table>
       <h2 style="margin-top:14px">Chip history</h2><div class="log" id="ledger" style="max-height:220px"></div></div>
@@ -102,6 +110,12 @@ const api = async (url, body) => {
 const copy = id => { const el = $('#'+id); el.select(); navigator.clipboard?.writeText(el.value); };
 const params = new URLSearchParams(location.search);
 if (params.get('invite')) $('#si').value = params.get('invite');
+async function magicLogin(){
+  const t = params.get('login'); if (!t) return;
+  try { const r = await api('/api/magic', { token: t }); token = r.token; localStorage.setItem('felt_token', token); }
+  catch(e){ $('#aerr').textContent = e.message; }
+  history.replaceState(null,'','/');
+}
 
 async function doLogin(){ try{ const r = await api('/api/login',{username:$('#lu').value,password:$('#lp').value}); setSession(r);}catch(e){$('#aerr').textContent=e.message} }
 async function doSignup(){ try{ const r = await api('/api/signup',{invite:$('#si').value,username:$('#su').value,password:$('#sp').value}); setSession(r);}catch(e){$('#aerr').textContent=e.message} }
@@ -109,6 +123,7 @@ function setSession(r){ token=r.token; localStorage.setItem('felt_token',token);
 function logout(){ localStorage.removeItem('felt_token'); location.href='/'; }
 
 async function boot(){
+  await magicLogin();
   if (!token) return show('auth');
   try { me = await api('/api/me'); } catch { return show('auth'); }
   sock = io({ auth: { token } });
@@ -124,6 +139,10 @@ async function toLobby(){
   me = await api('/api/me'); setBal(me.balance);
   $('#who').textContent = me.username + (me.isAdmin ? ' · house' : '');
   $('#invlink').value = location.origin + '/?invite=' + me.inviteCode;
+  $('#tgStatus').innerHTML = me.telegram ? `Connected (${esc(me.telegram)}). Message the bot <b>/login</b> for a one-tap login link, or <b>/chips 500</b> to request chips.`
+    : me.telegramReady ? 'Connect Telegram to get notified when chips are approved and to log in without a password.<br><br><button onclick="connectTg()">Connect Telegram</button>'
+    : 'Telegram login and alerts are coming soon.';
+  loadMyRequests();
   const rooms = await api('/api/rooms');
   $('#rooms').innerHTML = rooms.map(r => `<div class="row" style="margin:6px 0"><div class="grow"><b>${esc(r.name)}</b> <span class="mute">${r.sb}/${r.bb} · ${r.players}/${r.maxSeats} seated${r.private?' · private':''}</span></div><button class="ghost" onclick="goRoom('${r.code}')">Open</button></div>`).join('') || '<div class="mute">No public rooms. Ask for a room link or create one.</div>';
   if (me.isAdmin) loadAdmin();
@@ -139,8 +158,23 @@ async function loadHouse(){
   $('#rakeRooms').innerHTML = '<tr><th>Room (7d)</th><th>Hands</th><th>Rake</th></tr>' + d.byRoom.map(r => `<tr><td>${esc(r.name)}</td><td>${r.hands}</td><td>${r.rake.toLocaleString()}</td></tr>`).join('');
   const i = d.integrity, dl = d.daily;
   $('#agentStatus').innerHTML = `Integrity: ${i ? new Date(i.ts).toLocaleString() + ' · ' + i.body.flags.length + ' flag(s)' : 'not run yet'}<br>Daily report: ${dl ? new Date(dl.ts).toLocaleString() + ` · ${dl.body.hands} hands, ${dl.body.rake} rake, ${dl.body.activePlayers} players` : 'not run yet'}`;
+  $('#tgAdmin').innerHTML = d.telegram.connected ? `Connected as @${esc(d.telegram.botName)}. ${me.telegram ? 'Your Telegram is linked — requests arrive there.' : 'Now tap “Connect Telegram” above so requests reach you.'}` : 'Not connected. Create a bot with @BotFather and paste its token.';
+  $('#reqCard').classList.toggle('hidden', !d.requests.length);
+  $('#pending').innerHTML = d.requests.map(r => `<div class="row" style="margin:6px 0"><div class="grow"><b>${esc(r.username)}</b> wants ${r.amount.toLocaleString()}${r.note ? ' — ' + esc(r.note) : ''}</div><button onclick="decideReq(${r.id},true)">Approve</button><button class="ghost" onclick="decideReq(${r.id},false)">Deny</button></div>`).join('');
   $('#flags').innerHTML = (i?.body.flags || []).map(f => `<div style="color:${f.severity==='high'?'var(--red)':'var(--gold)'}">⚠ ${esc(f.msg)}</div>`).join('') || (i ? '<div class="mute">✓ All chips accounted for, no suspicious patterns.</div>' : '');
 }
+async function requestChips(){
+  try { await api('/api/chips/request', { amount: $('#reqAmt').value, note: $('#reqNote').value }); $('#reqAmt').value=''; $('#reqNote').value=''; loadMyRequests(); }
+  catch(e){ $('#reqList').textContent = e.message; }
+}
+async function loadMyRequests(){
+  const r = await api('/api/chips/requests');
+  $('#reqList').innerHTML = r.slice(0,5).map(x => `${x.amount.toLocaleString()} · ${x.status}${x.note ? ' · ' + esc(x.note) : ''}`).join('<br>');
+}
+async function connectTg(){ try { const r = await api('/api/telegram/link', {}); location.href = r.url; } catch(e){ $('#tgStatus').textContent = e.message; } }
+async function saveTg(){ try { const r = await api('/api/admin/telegram', { token: $('#tgToken').value }); $('#tgToken').value=''; loadHouse(); alertMsg('Bot @' + r.botName + ' connected'); } catch(e){ $('#tgAdmin').textContent = e.message; } }
+async function decideReq(id, approve){ try { await api('/api/admin/requests/' + id, { approve }); loadAdmin(); } catch(e){ alertMsg(e.message); } }
+async function updateServer(){ $('#updMsg').textContent = 'Updating…'; try { await api('/api/admin/update', {}); $('#updMsg').textContent = 'Updated — restarting, refresh in 10s'; } catch(e){ $('#updMsg').textContent = e.message; } }
 async function runAgent(a){ try { await api('/api/admin/run/' + a, {}); loadHouse(); } catch(e){ alertMsg(e.message); } }
 async function loadAdmin(){
   $('#adminCard').classList.remove('hidden'); $('#houseCard').classList.remove('hidden');

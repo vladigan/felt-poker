@@ -26,9 +26,28 @@ CREATE TABLE IF NOT EXISTS ledger (id INTEGER PRIMARY KEY, user_id INTEGER, delt
 CREATE TABLE IF NOT EXISTS hands (id INTEGER PRIMARY KEY, room_id INTEGER, hand_no INTEGER, pot INTEGER,
   rake INTEGER, players TEXT, ts INTEGER);
 CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY, kind TEXT, body TEXT, ts INTEGER);
+CREATE TABLE IF NOT EXISTS chip_requests (id INTEGER PRIMARY KEY, user_id INTEGER, amount INTEGER, note TEXT,
+  status TEXT DEFAULT 'pending', ts INTEGER, decided_ts INTEGER);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS link_tokens (token TEXT PRIMARY KEY, user_id INTEGER, kind TEXT, expires INTEGER);
 `);
 // migrations for rooms created before rake existed
 for (const col of ['rake_pct REAL', 'rake_cap INTEGER']) { try { db.exec(`ALTER TABLE rooms ADD COLUMN ${col}`); } catch {} }
+for (const col of ['tg_chat_id TEXT', 'tg_username TEXT']) { try { db.exec(`ALTER TABLE users ADD COLUMN ${col}`); } catch {} }
+const getSetting = k => db.prepare('SELECT value FROM settings WHERE key=?').get(k)?.value;
+const setSetting = (k, v) => db.prepare('INSERT OR REPLACE INTO settings (key,value) VALUES (?,?)').run(k, v);
+function newToken(userId, kind, ttlMs) {
+  const t = crypto.randomBytes(12).toString('base64url');
+  db.prepare('DELETE FROM link_tokens WHERE expires<?').run(Date.now());
+  db.prepare('INSERT INTO link_tokens (token,user_id,kind,expires) VALUES (?,?,?,?)').run(t, userId, kind, Date.now() + ttlMs);
+  return t;
+}
+function useToken(t, kind) {
+  const r = db.prepare('SELECT * FROM link_tokens WHERE token=? AND kind=? AND expires>=?').get(t, kind, Date.now());
+  if (r) db.prepare('DELETE FROM link_tokens WHERE token=?').run(t);
+  return r;
+}
+function sessionFor(userId) { const token = crypto.randomBytes(24).toString('hex'); q.newSession.run(token, userId); return token; }
 
 
 const code = (n = 6) => crypto.randomBytes(8).toString('base64url').replace(/[-_]/g, '').slice(0, n).toUpperCase();
@@ -89,4 +108,4 @@ function refundAllSeats() {
   tx();
 }
 
-module.exports = { db, q, code, createUser, adjust, login, refundAllSeats };
+module.exports = { db, q, code, createUser, adjust, login, refundAllSeats, getSetting, setSetting, newToken, useToken, sessionFor };

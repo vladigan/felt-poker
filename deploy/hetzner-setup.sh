@@ -18,7 +18,8 @@ if [ -d "$DIR/.git" ]; then git -C "$DIR" pull --ff-only; else git clone "$REPO"
 cd "$DIR" && npm install --omit=dev
 mkdir -p /var/lib/felt
 id felt >/dev/null 2>&1 || useradd --system --home /var/lib/felt felt
-chown -R felt:felt /var/lib/felt
+chown -R felt:felt /var/lib/felt "$DIR"
+git config --system --add safe.directory "$DIR" || true
 
 ENVF=/etc/felt.env
 if [ ! -f "$ENVF" ]; then
