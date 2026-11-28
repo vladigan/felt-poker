@@ -80,6 +80,11 @@ table.t{width:100%;border-collapse:collapse;font-size:13px}table.t td,table.t th
 .ptt{background:linear-gradient(180deg,#fb7185,#e11d48 55%,#9f1239);color:#fff;box-shadow:0 4px 0 #6b0f28;user-select:none;-webkit-user-select:none;touch-action:none}
 .ptt.rec{animation:glow 0.6s infinite alternate;background:linear-gradient(180deg,#fde047,#f59e0b)}
 .mbtn{padding:5px 10px;font-size:12px;border-radius:999px}
+.sel{background:#0c0a10;color:var(--ink);border:1px solid #3a3242;border-radius:12px;padding:11px;font:inherit}
+.duel{padding:10px 12px;border-radius:14px;border:1px solid #3a2e1a;margin:8px 0;background:linear-gradient(90deg,rgba(225,29,72,.08),transparent)}
+.duel.win{border-color:var(--gold);box-shadow:0 0 14px rgba(246,196,83,.4)}
+.die{display:inline-block;width:26px;height:26px;line-height:26px;text-align:center;background:#fff;color:#111;border-radius:6px;font-weight:800;margin:0 2px;animation:deal .4s both}
+.hrow{font-size:13px;padding:8px 0;border-bottom:1px solid #2a2418}
 .roomrow{padding:10px 12px;border-radius:14px;background:linear-gradient(90deg,rgba(246,196,83,.08),transparent);border:1px solid #3a2e1a}
 @media (max-width:520px){.table{height:330px;border-width:10px}.seat{width:84px}.seat .avatar{width:36px;height:36px;font-size:15px}}
 </style>
@@ -113,6 +118,13 @@ table.t{width:100%;border-collapse:collapse;font-size:13px}table.t td,table.t th
     <div class="card"><h2>Invite friends</h2>
       <div class="row"><input id="invlink" readonly><button onclick="copy('invlink')">Copy</button></div>
       <div class="mute">Anyone who signs up with your link is tracked as your referral.</div></div>
+    <div class="card"><h2>⚔️ Duels</h2>
+      <div class="mute" style="margin-bottom:8px">Head-to-head side games. Winner takes the pot (5% house rake). Ties refund.</div>
+      <div class="row" style="flex-wrap:wrap"><select id="dType" class="sel"><option value="dice">🎲 Dice duel</option><option value="coin">🪙 Coin flip</option><option value="highcard">🃏 High card</option><option value="blackjack">♠ Blackjack duel</option></select>
+        <input id="dStake" type="number" placeholder="Stake" style="width:100px"><input id="dOpp" placeholder="Opponent (optional)" style="flex:1;min-width:120px"><button onclick="createDuel()">Challenge</button></div>
+      <div id="duels" style="margin-top:10px"></div></div>
+    <div class="card"><div class="row"><h2 class="grow" style="margin:0">🏆 Leaderboard</h2><select id="lbDays" class="sel" onchange="loadBoard()"><option value="0">All time</option><option value="7">7 days</option><option value="1">Today</option></select></div>
+      <table class="t" id="board" style="margin-top:8px"></table></div>
     <div class="card"><h2>Join a room</h2>
       <div class="row"><input id="joincode" placeholder="Room code"><button onclick="goRoom($('#joincode').value)">Join</button></div>
       <div id="rooms" style="margin-top:10px"></div></div>
@@ -121,8 +133,15 @@ table.t{width:100%;border-collapse:collapse;font-size:13px}table.t td,table.t th
       <div class="row"><input id="rsb" type="number" placeholder="Small blind" value="5"><input id="rbb" type="number" placeholder="Big blind" value="10"></div><br>
       <div class="row"><input id="rmin" type="number" placeholder="Min buy-in" value="200"><input id="rmax" type="number" placeholder="Max buy-in" value="2000"></div><br>
       <div class="row houseOnly hidden"><input id="rrake" type="number" step="0.5" placeholder="Rake % (default 5)"><input id="rcap" type="number" placeholder="Rake cap (chips)"></div><br class="houseOnly hidden">
+      <div class="row"><select id="rgame" class="sel grow"><option value="holdem">Texas Hold'em</option><option value="omaha">Omaha (PLO-style, 4 cards)</option></select>
+        <select id="rkind" class="sel grow" onchange="kindHint()"><option value="cash">Cash game</option><option value="sng">Sit-and-go tournament</option></select></div>
+      <div class="mute" id="kindHint" style="margin:6px 0">Cash game: min/max buy-in in chips.</div>
       <div class="row"><input id="rseats" type="number" placeholder="Seats" value="9"><label class="row" style="white-space:nowrap"><input type="checkbox" id="rpriv" checked style="width:auto"> Private</label></div><br>
       <button onclick="createRoom()">Create</button><div class="err" id="rerr"></div></div>
+    <div class="card"><h2>Account</h2>
+      <div class="row"><input id="pwCur" type="password" placeholder="Current password"><input id="pwNew" type="password" placeholder="New password"><button class="ghost" onclick="changePw()">Change</button></div>
+      <div class="row" style="margin-top:8px"><label class="row mute"><input type="checkbox" id="sndOn" style="width:auto" onchange="localStorage.setItem('felt_snd', this.checked ? '1' : '0')"> Sounds</label></div>
+      <div class="mute" id="pwMsg"></div></div>
     <div class="card hidden" id="reqCard"><h2>Chip requests</h2><div id="pending"></div></div>
     <div class="card hidden" id="houseCard"><h2>House revenue (rake)</h2>
       <div class="row" id="rakeStats"></div>
@@ -143,6 +162,7 @@ table.t{width:100%;border-collapse:collapse;font-size:13px}table.t td,table.t th
   <div id="room" class="hidden">
     <div class="row"><button class="ghost" onclick="toLobby()">←</button><div class="grow"><b id="tname"></b> <span class="mute" id="tinfo"></span></div><span class="pill" id="tbal"></span></div>
     <div class="row" style="margin-top:8px"><input id="roomlink" readonly><button class="ghost" onclick="copy('roomlink')">Copy link</button></div>
+    <div class="card hidden" id="sngBar" style="text-align:center"></div>
     <div class="table" id="felt"><div class="board"><div id="boardCards"></div><div id="pot" style="margin-top:6px;font-weight:700"></div><div id="winmsg" style="color:var(--gold);font-size:13px"></div></div></div>
     <div class="actions" id="actions"></div>
     <div class="card"><div class="row"><button id="ptt" class="ptt">🎙️ Hold to talk</button><div class="grow mute" id="talking"></div></div>
@@ -150,6 +170,7 @@ table.t{width:100%;border-collapse:collapse;font-size:13px}table.t td,table.t th
       <div id="muteList" class="row" style="flex-wrap:wrap;margin-top:8px"></div>
       <div class="chat" id="chat"></div></div>
     <div class="card"><div class="log" id="log"></div></div>
+    <div class="card"><div class="row"><h2 class="grow" style="margin:0">Hand history</h2><button class="ghost mbtn" onclick="loadHistory()">Refresh</button></div><div id="hist" style="margin-top:8px"></div></div>
   </div>
 </div>
 
@@ -182,7 +203,8 @@ async function boot(){
   if (!token) return show('auth');
   try { me = await api('/api/me'); } catch { return show('auth'); }
   sock = io({ auth: { token } });
-  sock.on('table', v => { view = v; renderTable(); });
+  sock.on('table', v => { const prev = view; view = v; sounds(prev, v); renderTable(); });
+  sock.on('duels', () => { if (!$('#lobby').classList.contains('hidden')) loadDuels(); });
   sock.on('voice', ({ from, data, mime }) => {
     if (muted.has(from)) return;
     const a = new Audio(URL.createObjectURL(new Blob([data], { type: mime })));
@@ -205,13 +227,14 @@ async function toLobby(){
   $('#tgStatus').innerHTML = me.telegram ? `Connected (${esc(me.telegram)}). Message the bot <b>/login</b> for a one-tap login link, or <b>/chips 500</b> to request chips.`
     : me.telegramReady ? 'Connect Telegram to get notified when chips are approved and to log in without a password.<br><br><button onclick="connectTg()">Connect Telegram</button>'
     : 'Telegram login and alerts are coming soon.';
-  loadMyRequests();
+  loadMyRequests(); loadDuels(); loadBoard();
+  $('#sndOn').checked = localStorage.getItem('felt_snd') !== '0';
   const rooms = await api('/api/rooms');
-  $('#rooms').innerHTML = rooms.map(r => `<div class="row roomrow" style="margin:8px 0"><div class="grow"><b>♣ ${esc(r.name)}</b> <span class="mute">${r.sb}/${r.bb} · ${r.players}/${r.maxSeats} seated${r.private?' · private':''}</span></div><button class="ghost" onclick="goRoom('${r.code}')">Open</button></div>`).join('') || '<div class="mute">No public rooms. Ask for a room link or create one.</div>';
+  $('#rooms').innerHTML = rooms.map(r => `<div class="row roomrow" style="margin:8px 0"><div class="grow"><b>${r.kind === 'sng' ? '🏆' : '♣'} ${esc(r.name)}</b> <span class="mute">${r.game === 'omaha' ? 'Omaha' : "Hold'em"} · ${r.kind === 'sng' ? `Sit-and-go · buy-in ${r.buyIn} · ${r.players}/${r.maxSeats}${r.running ? ' · running' : ''}` : `${r.sb}/${r.bb} · ${r.players}/${r.maxSeats} seated`}${r.private?' · private':''}</span></div><button class="ghost" onclick="goRoom('${r.code}')">Open</button></div>`).join('') || '<div class="mute">No public rooms. Ask for a room link or create one.</div>';
   if (me.isAdmin) loadAdmin();
 }
 async function createRoom(){
-  try { const r = await api('/api/rooms',{name:$('#rn').value,sb:$('#rsb').value,bb:$('#rbb').value,minBuy:$('#rmin').value,maxBuy:$('#rmax').value,maxSeats:$('#rseats').value,isPrivate:$('#rpriv').checked,rakePct:$('#rrake').value,rakeCap:$('#rcap').value}); goRoom(r.code); }
+  try { const r = await api('/api/rooms',{name:$('#rn').value,sb:$('#rsb').value,bb:$('#rbb').value,minBuy:$('#rmin').value,maxBuy:$('#rmax').value,maxSeats:$('#rseats').value,isPrivate:$('#rpriv').checked,game:$('#rgame').value,kind:$('#rkind').value,rakePct:$('#rrake').value,rakeCap:$('#rcap').value}); goRoom(r.code); }
   catch(e){ $('#rerr').textContent=e.message }
 }
 async function loadHouse(){
@@ -259,7 +282,7 @@ function goRoom(code){
   sock.emit('join', code, r => {
     if (r.error) { show('lobby'); return alertMsg(r.error); }
     sock.room = code; setBal(r.balance); history.replaceState(null,'','/?room='+code); show('room');
-    $('#roomlink').value = location.origin + '/?room=' + code;
+    $('#roomlink').value = location.origin + '/?room=' + code; loadHistory();
   });
 }
 const emit = (ev, data) => new Promise(res => sock.emit(ev, data, r => { if (r.error) flash(r.error); else if (r.balance!=null) setBal(r.balance); res(r); }));
@@ -275,7 +298,11 @@ function seatPos(i, n){ const a = Math.PI/2 + (2*Math.PI*i)/n; return { x: 50 + 
 
 function renderTable(){
   const v = view; if (!v) return;
-  $('#tname').textContent = v.name; $('#tinfo').textContent = `${v.sb}/${v.bb} · buy-in ${v.minBuy}-${v.maxBuy} · rake ${v.rakePct}% (cap ${v.rakeCap})`;
+  $('#tname').textContent = v.name;
+  $('#tinfo').textContent = (v.game === 'omaha' ? 'Omaha · ' : "Hold'em · ") + (v.sng ? `Sit-and-go · buy-in ${v.sng.buyIn} · start ${v.sng.stack} chips · blinds ${v.sb}/${v.bb}` : `${v.sb}/${v.bb} · buy-in ${v.minBuy}-${v.maxBuy} · rake ${v.rakePct}% (cap ${v.rakeCap})`);
+  const sb = $('#sngBar'); sb.classList.toggle('hidden', !v.sng);
+  if (v.sng) sb.innerHTML = v.sng.started ? `<h2 style="margin:0">🏆 Tournament live · Level ${v.sng.level + 1} · Blinds ${v.sb}/${v.bb}</h2><div class="mute">Next level in <span id="lvlClock"></span></div>`
+    : `<h2 style="margin:0">🏆 Registering ${v.sng.registered}/${v.seats.length}</h2><div class="mute">Starts when every seat is filled. Tap a seat to buy in for ${v.sng.buyIn}.</div>` + (v.sng.lastResults ? `<div style="margin-top:6px">Last winners: ${v.sng.lastResults.map(r => `#${r.place} ${esc(r.name)} +${r.amount}`).join(' · ')}</div>` : '');
   const felt = $('#felt'); felt.querySelectorAll('.seat').forEach(e => e.remove());
   const n = v.seats.length, h = v.hand;
   // rotate so my seat is at the bottom
@@ -287,7 +314,9 @@ function renderTable(){
     if (!s) {
       el.className = 'seat empty';
       el.innerHTML = `<div class="box">${v.mySeat < 0 ? '♠ SIT' : 'Open'}</div>`;
-      if (v.mySeat < 0) el.onclick = () => { const amt = prompt(`Buy-in (${v.minBuy}-${v.maxBuy})`, v.maxBuy); if (amt) emit('sit', { seat: i, amount: Number(amt) }); };
+      if (v.mySeat < 0) el.onclick = () => {
+        if (v.sng) { if (confirmSit(`Register for ${v.sng.buyIn} chips?`)) emit('sit', { seat: i, amount: 0 }); return; }
+        const amt = prompt(`Buy-in (${v.minBuy}-${v.maxBuy})`, v.maxBuy); if (amt) emit('sit', { seat: i, amount: Number(amt) }); };
     } else {
       const won = h && h.done && h.winners.some(w => w.seat === i);
       el.className = 'seat' + (h && h.toAct === i ? ' turn' : '') + (s.folded ? ' folded' : '') + (i === v.mySeat ? ' me' : '') + (won ? ' win' : '');
@@ -304,6 +333,8 @@ function renderTable(){
   $('#muteList').innerHTML = names.map(n => `<button class="ghost mbtn" onclick="toggleMute('${esc(n)}')">${muted.has(n) ? '🔇' : '🔊'} ${esc(n)}</button>`).join('');
   $('#chat').innerHTML = v.chat.slice().reverse().filter(c => !muted.has(c.name)).map(c => `<div><b>${esc(c.name)}:</b> ${esc(c.text)}</div>`).join('');
   renderActions();
+  if (h && h.done && !renderTable._done) { renderTable._done = true; setTimeout(loadHistory, 800); }
+  if (!h || !h.done) renderTable._done = false;
 }
 
 function renderActions(){
@@ -325,9 +356,75 @@ function renderActions(){
     </div>` + base;
   startClock();
 }
-function startClock(){ const h = view.hand; if (!h || h.done) return; tick = setInterval(() => { const c = $('#clock'); if (c) c.textContent = Math.max(0, Math.ceil((h.deadline - Date.now())/1000)) + 's'; }, 250); }
+function startClock(){ const h = view.hand; tick = setInterval(() => {
+  const c = $('#clock'); if (c && h && !h.done) c.textContent = Math.max(0, Math.ceil((h.deadline - Date.now())/1000)) + 's';
+  const l = $('#lvlClock'); if (l && view.sng?.nextLevelAt) { const s = Math.max(0, Math.round((view.sng.nextLevelAt - Date.now())/1000)); l.textContent = `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`; }
+}, 250); }
 function act(type, amount){ emit('action', { type, amount: Number(amount) || 0 }); }
 function topup(){ const amt = prompt('How many chips to add from your bank?', view.maxBuy - view.seats[view.mySeat].stack); if (amt) emit('topup', { amount: Number(amt) }); }
+// ---------- sounds (synthesized, no files) ----------
+let actx = null;
+const snd = (freq, dur = 0.08, type = 'triangle', vol = 0.15, delay = 0) => {
+  if (localStorage.getItem('felt_snd') === '0') return;
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); const t = actx.currentTime + delay;
+    const o = actx.createOscillator(), g = actx.createGain(); o.type = type; o.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); o.connect(g).connect(actx.destination); o.start(t); o.stop(t + dur); } catch {}
+};
+const SFX = {
+  chip: () => { snd(2200, 0.04, 'square', 0.05); snd(1700, 0.05, 'square', 0.04, 0.03); },
+  card: () => { snd(500, 0.05, 'sawtooth', 0.04); snd(300, 0.04, 'sawtooth', 0.03, 0.02); },
+  turn: () => { snd(880, 0.12, 'sine', 0.18); snd(1320, 0.18, 'sine', 0.15, 0.12); navigator.vibrate?.(150); },
+  win: () => [523, 659, 784, 1047].forEach((f, i) => snd(f, 0.2, 'triangle', 0.15, i * 0.1)),
+  dice: () => [0, .05, .1, .15, .2].forEach(d => snd(300 + Math.random() * 400, 0.04, 'square', 0.05, d)),
+};
+function sounds(prev, v){
+  if (!prev || prev.code !== v.code) return;
+  const ph = prev.hand, h = v.hand; if (!h) return;
+  if (!ph || ph.board.length < h.board.length || v.handNo !== prev.handNo) SFX.card();
+  if (ph && h.pot > ph.pot) SFX.chip();
+  if (h.toAct === v.mySeat && (!ph || ph.toAct !== v.mySeat) && !h.done) SFX.turn();
+  if (h.done && (!ph || !ph.done) && h.winners.some(w => w.seat === v.mySeat)) SFX.win();
+}
+const confirmSit = m => window.confirm(m);
+async function changePw(){ try { await api('/api/password', { current: $('#pwCur').value, next: $('#pwNew').value }); $('#pwMsg').textContent = '✓ Password changed'; $('#pwCur').value = $('#pwNew').value = ''; } catch(e){ $('#pwMsg').textContent = e.message; } }
+function kindHint(){ $('#kindHint').textContent = $('#rkind').value === 'sng' ? 'Sit-and-go: "Min buy-in" = entry fee, "Max buy-in" = starting tournament stack. Starts when all seats fill; blinds double every 5 min; top finishers split the pot (5% fee).' : 'Cash game: min/max buy-in in chips.'; }
+// ---------- duels ----------
+async function createDuel(){ try { const r = await api('/api/duels', { type: $('#dType').value, stake: $('#dStake').value, opponent: $('#dOpp').value }); setBal(r.balance); $('#dStake').value=''; $('#dOpp').value=''; loadDuels(); } catch(e){ alertMsg(e.message); } }
+async function duelAct(id, what, body){ try { const r = await api(`/api/duels/${id}/${what}`, body || {}); if (r.result || what === 'accept') SFX.dice(); toLobbyBal(); loadDuels(); } catch(e){ alertMsg(e.message); } }
+function duelResult(d){
+  const r = d.result; if (!r) return '';
+  let body = '';
+  if (r.rolls) body = Object.entries(r.rolls).map(([n, a]) => `${esc(n)} ${a.map(x => `<span class="die">${x}</span>`).join('')}`).join(' &nbsp; ');
+  if (r.flip) body = `Flip: <b>${r.flip.toUpperCase()}</b> (${Object.entries(r.calls).map(([n, c]) => esc(n) + ' ' + c).join(', ')})`;
+  if (r.cards) body = Object.entries(r.cards).map(([n, c]) => `${esc(n)} ${card(c)}`).join(' &nbsp; ');
+  if (r.hands) body = Object.entries(r.hands).map(([n, h]) => `${esc(n)} ${h.cards.map(card).join('')} <b>${h.total}${h.total > 21 ? ' BUST' : ''}</b>`).join('<br>');
+  return `<div style="margin-top:6px">${body}</div><div style="margin-top:4px;font-weight:800;color:var(--gold)">${r.winner ? `🏆 ${esc(r.winnerName)} wins ${r.payout.toLocaleString()}` : '🤝 Tie — stakes refunded'}</div>`;
+}
+async function loadDuels(){
+  const list = await api('/api/duels');
+  $('#duels').innerHTML = list.map(d => {
+    const head = `<b>${esc(d.label)}</b> · ${d.stake.toLocaleString()} each · ${esc(d.creator)}${d.acceptor ? ' vs ' + esc(d.acceptor) : d.opponent ? ' → ' + esc(d.opponent) : ''}`;
+    let act = '';
+    if (d.canAccept) act = `<button onclick="duelAct(${d.id},'accept')">Accept ${d.stake.toLocaleString()}</button>`;
+    else if (d.status === 'open' && d.mine) act = `<span class="mute">Waiting for opponent…</span> <button class="ghost mbtn" onclick="duelAct(${d.id},'cancel')">Cancel</button>`;
+    let bj = '';
+    if (d.bj) bj = `<div style="margin-top:6px">You: ${d.bj.you.map(card).join('')} <b>${d.bj.total}</b> &nbsp; Them: ${d.bj.them.map(card).join('')}${d.bj.themDone ? ' (stood)' : ''}</div>` +
+      (d.bj.youDone ? '<div class="mute">Waiting for opponent…</div>' : `<div class="row" style="margin-top:6px"><button onclick="duelAct(${d.id},'bj',{action:'hit'})">Hit</button><button class="ghost" onclick="duelAct(${d.id},'bj',{action:'stand'})">Stand</button></div>`);
+    const won = d.result?.winnerName === me.username;
+    return `<div class="duel ${won ? 'win' : ''}"><div class="row"><div class="grow">${head}</div>${act}</div>${bj}${duelResult(d)}</div>`;
+  }).join('') || '<div class="mute">No duels yet. Challenge someone!</div>';
+}
+async function loadBoard(){
+  const rows = await api('/api/leaderboard?days=' + $('#lbDays').value);
+  $('#board').innerHTML = '<tr><th>#</th><th>Player</th><th>Net</th><th>Hands</th><th>Best pot</th></tr>' + rows.slice(0, 15).map((r, i) =>
+    `<tr><td>${['🥇','🥈','🥉'][i] || i + 1}</td><td><b>${esc(r.name)}</b>${r.sngWins ? ` 🏆${r.sngWins}` : ''}</td><td style="color:${r.total >= 0 ? '#4ade80' : '#fb7185'}">${r.total >= 0 ? '+' : ''}${r.total.toLocaleString()}</td><td>${r.hands}</td><td>${r.biggest.toLocaleString()}</td></tr>`).join('');
+}
+async function loadHistory(){
+  if (!sock.room) return;
+  const hs = await api('/api/hands?room=' + sock.room);
+  $('#hist').innerHTML = hs.map(h => `<div class="hrow"><div class="row"><b class="grow">#${h.handNo} · pot ${h.pot.toLocaleString()}</b><span>${h.board.map(card).join('')}</span></div>` +
+    h.players.filter(p => p.hole || p.won > 0).map(p => `<div>${esc(p.name)} ${p.hole ? p.hole.map(card).join('') : '<span class="mute">(no show)</span>'} ${p.hand ? '· ' + esc(p.hand) : ''} ${p.won > 0 ? `<b style="color:var(--gold)">+${p.won.toLocaleString()}</b>` : ''}</div>`).join('') + '</div>').join('') || '<div class="mute">No hands yet.</div>';
+}
 const muted = new Set(JSON.parse(localStorage.getItem('felt_muted') || '[]'));
 function toggleMute(n){ muted.has(n) ? muted.delete(n) : muted.add(n); localStorage.setItem('felt_muted', JSON.stringify([...muted])); renderTable(); }
 function setupPtt(){

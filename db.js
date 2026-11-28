@@ -32,7 +32,8 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS link_tokens (token TEXT PRIMARY KEY, user_id INTEGER, kind TEXT, expires INTEGER);
 `);
 // migrations for rooms created before rake existed
-for (const col of ['rake_pct REAL', 'rake_cap INTEGER']) { try { db.exec(`ALTER TABLE rooms ADD COLUMN ${col}`); } catch {} }
+for (const col of ['rake_pct REAL', 'rake_cap INTEGER', "game TEXT DEFAULT 'holdem'", "kind TEXT DEFAULT 'cash'"]) { try { db.exec(`ALTER TABLE rooms ADD COLUMN ${col}`); } catch {} }
+for (const col of ['board TEXT', 'game TEXT', 'sng_pot INTEGER']) { try { db.exec(`ALTER TABLE hands ADD COLUMN ${col}`); } catch {} }
 for (const col of ['tg_chat_id TEXT', 'tg_username TEXT', 'muted INTEGER DEFAULT 0']) { try { db.exec(`ALTER TABLE users ADD COLUMN ${col}`); } catch {} }
 const getSetting = k => db.prepare('SELECT value FROM settings WHERE key=?').get(k)?.value;
 const setSetting = (k, v) => db.prepare('INSERT OR REPLACE INTO settings (key,value) VALUES (?,?)').run(k, v);
@@ -64,8 +65,8 @@ const q = {
   newSession: db.prepare('INSERT INTO sessions (token,user_id) VALUES (?,?)'),
   rooms: db.prepare('SELECT * FROM rooms ORDER BY id'),
   roomByCode: db.prepare('SELECT * FROM rooms WHERE code=?'),
-  insertRoom: db.prepare('INSERT INTO rooms (code,name,sb,bb,min_buy,max_buy,max_seats,is_private,created_by,created_at,rake_pct,rake_cap) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)'),
-  insertHand: db.prepare('INSERT INTO hands (room_id,hand_no,pot,rake,players,ts) VALUES (?,?,?,?,?,?)'),
+  insertRoom: db.prepare('INSERT INTO rooms (code,name,sb,bb,min_buy,max_buy,max_seats,is_private,created_by,created_at,rake_pct,rake_cap,game,kind) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)'),
+  insertHand: db.prepare('INSERT INTO hands (room_id,hand_no,pot,rake,players,ts,board,game,sng_pot) VALUES (?,?,?,?,?,?,?,?,?)'),
   house: db.prepare('SELECT * FROM users WHERE is_admin=1 ORDER BY id LIMIT 1'),
   setSeat: db.prepare('INSERT OR REPLACE INTO seats (room_id,seat,user_id,stack) VALUES (?,?,?,?)'),
   clearSeat: db.prepare('DELETE FROM seats WHERE room_id=? AND seat=?'),

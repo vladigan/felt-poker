@@ -4,6 +4,8 @@ const path = require('path');
 const { Server } = require('socket.io');
 const { db, q, code, createUser, adjust, login, refundAllSeats, getSetting, setSetting, useToken, sessionFor } = require('./db');
 const tg = require('./telegram');
+const duels = require('./duels');
+const bcrypt = require('bcryptjs');
 const { Table } = require('./engine');
 const agents = require('./agents');
 
@@ -36,7 +38,7 @@ const broadcast = t => {
 const addTable = room => tables.set(room.code, new Table(room, broadcast));
 for (const r of q.rooms.all()) addTable(r);
 if (!tables.size) {
-  const info = q.insertRoom.run(code(5), 'Main Table', 5, 10, 200, 2000, 9, 0, 1, Date.now(), RAKE_PCT, RAKE_CAP_BB * 10);
+  const info = q.insertRoom.run(code(5), 'Main Table', 5, 10, 200, 2000, 9, 0, 1, Date.now(), RAKE_PCT, RAKE_CAP_BB * 10, 'holdem', 'cash');
   addTable(q.rooms.all().find(r => r.id === info.lastInsertRowid));
 }
 
@@ -73,26 +75,73 @@ app.post('/api/magic', (req, res) => {
   if (!t) return res.status(400).json({ error: 'Login link expired. Send /login to the bot again.' });
   res.json({ token: sessionFor(t.user_id), user: pub(q.userById.get(t.user_id)) });
 });
+app.post('/api/password', auth, (req, res) => {
+  try {
+    const { current, next } = req.body;
+    if (!bcrypt.compareSync(String(current || ''), req.user.pass_hash)) throw new Error('Current password is wrong');
+    if (String(next || '').length < 6) throw new Error('New password must be 6+ characters');
+    db.prepare('UPDATE users SET pass_hash=? WHERE id=?').run(bcrypt.hashSync(String(next), 10), req.user.id);
+    res.json({ ok: true });
+  } catch (e) { fail(res, e); }
+});
+// ---- duels ----
+app.get('/api/duels', auth, (req, res) => res.json(duels.list(req.user.id)));
+app.post('/api/duels', auth, (req, res) => { try { duels.create(req.user, req.body); res.json({ ok: true, balance: q.userById.get(req.user.id).balance }); } catch (e) { fail(res, e); } });
+app.post('/api/duels/:id/accept', auth, (req, res) => { try { res.json(duels.accept(req.user, Number(req.params.id))); } catch (e) { fail(res, e); } });
+app.post('/api/duels/:id/cancel', auth, (req, res) => { try { duels.cancel(req.user, Number(req.params.id)); res.json({ ok: true }); } catch (e) { fail(res, e); } });
+app.post('/api/duels/:id/bj', auth, (req, res) => { try { res.json(duels.bj(req.user, Number(req.params.id), req.body.action)); } catch (e) { fail(res, e); } });
+// ---- stats ----
+function statsRows(sinceTs) {
+  const per = {};
+  for (const h of db.prepare('SELECT players, pot, sng_pot FROM hands WHERE ts>=?').all(sinceTs)) {
+    for (const p of JSON.parse(h.players)) {
+      const r = per[p.name] ||= { name: p.name, net: 0, hands: 0, won: 0, biggest: 0, duels: 0, duelNet: 0, sngWins: 0 };
+      r.hands++; r.net += p.net || 0;
+      if ((p.won || 0) > 0) { r.won++; if (!h.sng_pot) r.biggest = Math.max(r.biggest, p.won); }
+    }
+  }
+  for (const l of db.prepare("SELECT u.username, l.delta, l.reason FROM ledger l JOIN users u ON u.id=l.user_id WHERE l.ts>=? AND (l.reason LIKE 'duel%' OR l.reason LIKE 'sng%')").all(sinceTs)) {
+    const r = per[l.username] ||= { name: l.username, net: 0, hands: 0, won: 0, biggest: 0, duels: 0, duelNet: 0, sngWins: 0 };
+    if (l.reason.startsWith('duel stake') || /duel #\d+ stake/.test(l.reason)) { r.duels++; r.duelNet += l.delta; }
+    else if (l.reason.startsWith('duel')) r.duelNet += l.delta;
+    else if (l.reason.startsWith('sng prize') && l.reason.endsWith('#1')) r.sngWins++;
+    if (l.reason.startsWith('sng')) r.net += l.delta;
+  }
+  return Object.values(per).map(r => ({ ...r, total: r.net + r.duelNet }));
+}
+app.get('/api/leaderboard', auth, (req, res) => {
+  const days = Number(req.query.days) || 0;
+  res.json(statsRows(days ? Date.now() - days * 86400e3 : 0).sort((a, b) => b.total - a.total));
+});
+app.get('/api/hands', auth, (req, res) => {
+  const t = tables.get(String(req.query.room || '').toUpperCase());
+  const rows = t ? db.prepare('SELECT * FROM hands WHERE room_id=? ORDER BY id DESC LIMIT 20').all(t.id)
+    : db.prepare("SELECT * FROM hands WHERE players LIKE ? ORDER BY id DESC LIMIT 20").all(`%"name":"${req.user.username}"%`);
+  res.json(rows.map(h => ({ id: h.id, handNo: h.hand_no, game: h.game || 'holdem', pot: h.pot || h.sng_pot, rake: h.rake, board: JSON.parse(h.board || '[]'), ts: h.ts,
+    players: JSON.parse(h.players).map(p => ({ name: p.name, net: p.net, folded: p.folded, hole: p.hole, hand: p.hand, won: p.won })) })));
+});
 app.post('/api/telegram/link', auth, (req, res) => { try { res.json({ url: tg.linkUrl(req.user.id) }); } catch (e) { fail(res, e); } });
 app.post('/api/chips/request', auth, (req, res) => { try { tg.createRequest(req.user.id, req.body.amount, req.body.note); res.json({ ok: true }); } catch (e) { fail(res, e); } });
 app.get('/api/chips/requests', auth, (req, res) => res.json(db.prepare('SELECT * FROM chip_requests WHERE user_id=? ORDER BY id DESC LIMIT 10').all(req.user.id)));
 app.get('/api/rooms', auth, (req, res) => {
   res.json([...tables.values()].filter(t => !t.isPrivate || req.user.is_admin).map(t => ({
-    code: t.code, name: t.name, sb: t.sb, bb: t.bb, private: t.isPrivate,
+    code: t.code, name: t.name, sb: t.sb, bb: t.bb, private: t.isPrivate, game: t.game, kind: t.kind, buyIn: t.minBuy, running: !!t.sng?.started,
     players: t.seats.filter(Boolean).length, maxSeats: t.maxSeats,
   })));
 });
 app.post('/api/rooms', auth, (req, res) => {
   try {
-    const { name, sb, bb, minBuy, maxBuy, maxSeats, isPrivate, rakePct, rakeCap } = req.body;
+    const { name, sb, bb, minBuy, maxBuy, maxSeats, isPrivate, rakePct, rakeCap, game, kind } = req.body;
     const n = v => Math.floor(Number(v));
-    if (!(n(sb) > 0 && n(bb) >= n(sb) && n(minBuy) >= n(bb) && n(maxBuy) >= n(minBuy))) throw new Error('Check blinds and buy-ins');
+    const k = kind === 'sng' ? 'sng' : 'cash', g = game === 'omaha' ? 'omaha' : 'holdem';
+    if (!(n(sb) > 0 && n(bb) >= n(sb) && n(minBuy) > 0 && n(maxBuy) >= n(bb) * 10 && (k === 'sng' || (n(minBuy) >= n(bb) && n(maxBuy) >= n(minBuy)))))
+      throw new Error(k === 'sng' ? 'Tournament: buy-in > 0 and starting stack at least 10 big blinds' : 'Check blinds and buy-ins');
     const seats = Math.min(9, Math.max(2, n(maxSeats) || 9));
     const c = code(5);
     // only the house can change rake; everyone else gets the house default
     const pct = req.user.is_admin && rakePct !== undefined && rakePct !== '' ? Math.min(20, Math.max(0, Number(rakePct))) : RAKE_PCT;
     const cap = req.user.is_admin && rakeCap ? n(rakeCap) : RAKE_CAP_BB * n(bb);
-    q.insertRoom.run(c, String(name || 'Table').slice(0, 30), n(sb), n(bb), n(minBuy), n(maxBuy), seats, isPrivate === false ? 0 : 1, req.user.id, Date.now(), pct, cap);
+    q.insertRoom.run(c, String(name || 'Table').slice(0, 30), n(sb), n(bb), n(minBuy), n(maxBuy), seats, isPrivate === false ? 0 : 1, req.user.id, Date.now(), pct, cap, g, k);
     addTable(q.roomByCode.get(c));
     res.json({ code: c });
   } catch (e) { fail(res, e); }
@@ -170,6 +219,7 @@ io.on('connection', sock => {
   });
 });
 
-agents.start(tables);
+agents.start(tables, duels);
+duels.setOnChange(() => io.emit('duels'));
 tg.start().then(n => n && console.log('Telegram bot @' + n)).catch(e => console.error(e.message));
 server.listen(PORT, () => console.log(`Felt running on :${PORT}`));

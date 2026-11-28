@@ -5,7 +5,7 @@
 const { db, q } = require('./db');
 
 const H = 3600e3, DAY = 24 * H;
-let tables = new Map();
+let tables = new Map(), duelsMod = null;
 const store = (kind, body) => db.prepare('INSERT INTO reports (kind,body,ts) VALUES (?,?,?)').run(kind, JSON.stringify(body), Date.now());
 const last = kind => { const r = db.prepare('SELECT * FROM reports WHERE kind=? ORDER BY id DESC LIMIT 1').get(kind); return r && { ...r, body: JSON.parse(r.body) }; };
 const handsSince = ts => db.prepare('SELECT * FROM hands WHERE ts>=?').all(ts).map(h => ({ ...h, players: JSON.parse(h.players) }));
@@ -28,9 +28,11 @@ function integrity() {
   const balances = db.prepare('SELECT COALESCE(SUM(balance),0) s FROM users').get().s;
   let onTables = 0, liveHands = 0;
   for (const t of tables.values()) {
+    if (t.sng) { onTables += t.minBuy * (t.sng.started ? t.sng.entrants : t.seats.filter(Boolean).length); continue; } // held buy-ins
     for (const s of t.seats) if (s) onTables += s.stack;
     if (t.hand && !t.hand.done) { liveHands++; for (const p of Object.values(t.hand.p)) onTables += p.total; }
   }
+  if (duelsMod) onTables += duelsMod.heldChips();
   const rake = db.prepare("SELECT COALESCE(SUM(delta),0) s FROM ledger WHERE reason LIKE 'rake %'").get().s;
   if (issued !== balances + onTables)
     flags.push({ type: 'chip_count', severity: 'high', msg: `Chip count off by ${balances + onTables - issued} (issued ${issued}, rake ${rake}, banks ${balances}, tables ${onTables})` });
@@ -88,8 +90,8 @@ function daily() {
 const AGENTS = { integrity, daily };
 
 module.exports = {
-  start(t) {
-    if (t) tables = t;
+  start(t, d) {
+    if (t) tables = t; if (d) duelsMod = d;
     setInterval(() => { try { integrity(); } catch (e) { console.error('integrity', e); } }, H);
     setInterval(() => { try { const d = last('daily'); if (!d || Date.now() - d.ts > DAY) daily(); } catch (e) { console.error('daily', e); } }, 10 * 60e3);
   },
