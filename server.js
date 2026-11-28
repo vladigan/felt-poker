@@ -10,7 +10,7 @@ const agents = require('./agents');
 const PORT = process.env.PORT || 3000;
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server);
+const io = new Server(server, { maxHttpBufferSize: 1e6 });
 app.use(express.json());
 // remember the public address (for links the Telegram bot sends)
 app.use((req, res, next) => {
@@ -100,6 +100,11 @@ app.post('/api/rooms', auth, (req, res) => {
 app.get('/api/admin/users', auth, admin, (req, res) => res.json({ users: q.users.all(), ledger: q.ledger.all() }));
 app.get('/api/admin/house', auth, admin, (req, res) => res.json({ ...agents.dashboard(), telegram: tg.status(),
   requests: db.prepare("SELECT r.*, u.username FROM chip_requests r JOIN users u ON u.id=r.user_id WHERE r.status='pending' ORDER BY r.id").all() }));
+app.post('/api/admin/mute', auth, admin, (req, res) => {
+  db.prepare('UPDATE users SET muted=? WHERE id=?').run(req.body.muted ? 1 : 0, Number(req.body.userId));
+  for (const [, sk] of io.of('/').sockets) if (sk.data.user.id === Number(req.body.userId)) sk.data.user.muted = req.body.muted ? 1 : 0;
+  res.json({ ok: true });
+});
 app.post('/api/admin/requests/:id', auth, admin, (req, res) => { try { res.json(tg.decide(Number(req.params.id), !!req.body.approve, req.user.id)); } catch (e) { fail(res, e); } });
 app.post('/api/admin/telegram', auth, admin, async (req, res) => {
   try { const name = await tg.start(String(req.body.token || '').trim()); setSetting('telegram_token', String(req.body.token).trim()); res.json({ botName: name }); }
@@ -150,8 +155,15 @@ io.on('connection', sock => {
   sock.on('back', (_, cb) => reply(cb, () => table().setBack(uid)));
   sock.on('sitout', (_, cb) => reply(cb, () => table().sitOut(uid)));
   sock.on('action', ({ type, amount }, cb) => reply(cb, () => table().act(uid, type, amount)));
+  // push-to-talk: short voice clips relayed to everyone else in the room
+  sock.on('voice', ({ data, mime }) => {
+    const t = table(); if (!t || !data || sock.data.user.muted) return;
+    if (data.byteLength > 600000) return;
+    for (const [, other] of io.of('/').sockets)
+      if (other !== sock && other.data.room === t.code) other.emit('voice', { from: sock.data.user.username, data, mime: String(mime).slice(0, 60) });
+  });
   sock.on('chat', text => {
-    const t = table(); if (!t || !text) return;
+    const t = table(); if (!t || !text || sock.data.user.muted) return;
     t.chat.push({ name: sock.data.user.username, text: String(text).slice(0, 200) });
     if (t.chat.length > 50) t.chat.shift();
     broadcast(t);

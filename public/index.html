@@ -8,34 +8,87 @@
 <link rel="manifest" href="/manifest.json">
 <title>Felt</title>
 <style>
-:root{--bg:#0b1410;--felt:#14532d;--felt2:#0f3d22;--ink:#ecfdf5;--mute:#9ca3af;--gold:#f5c451;--red:#ef4444;--card:#fff;--line:#1f2937}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system,sans-serif}
-button,input{font:inherit}button{background:var(--gold);color:#111;border:0;border-radius:10px;padding:10px 14px;font-weight:600;cursor:pointer}
-button.ghost{background:#1f2937;color:var(--ink)}button.red{background:var(--red);color:#fff}button:disabled{opacity:.4}
-input{background:#111827;color:var(--ink);border:1px solid #374151;border-radius:10px;padding:10px;width:100%}
-.wrap{max-width:720px;margin:0 auto;padding:16px}.row{display:flex;gap:8px;align-items:center}.grow{flex:1}
-.card{background:#111827;border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0}
-h1{font-size:22px;margin:4px 0}h2{font-size:16px;margin:0 0 8px}.mute{color:var(--mute);font-size:13px}.err{color:var(--red);min-height:20px}
-.hidden{display:none!important}.pill{background:#1f2937;border-radius:999px;padding:3px 10px;font-size:13px}
-.table{position:relative;background:radial-gradient(ellipse at center,var(--felt),var(--felt2));border:8px solid #3f2a14;border-radius:200px;height:340px;margin:18px 4px 8px}
-.board{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);text-align:center}
-.seat{position:absolute;width:96px;transform:translate(-50%,-50%);text-align:center;font-size:12px}
-.seat .box{background:#0b1410ee;border:2px solid #374151;border-radius:10px;padding:4px}
-.seat.turn .box{border-color:var(--gold);box-shadow:0 0 12px var(--gold)}.seat.folded{opacity:.45}.seat.me .box{border-color:#60a5fa}
-.seat .bet{color:var(--gold);font-weight:700;height:16px}.empty .box{border-style:dashed;cursor:pointer;color:var(--mute)}
-.c{display:inline-block;background:var(--card);color:#111;border-radius:5px;padding:2px 4px;margin:1px;font-weight:700;min-width:26px;font-size:14px}
-.c.r{color:#dc2626}.c.back{background:repeating-linear-gradient(45deg,#1e3a8a,#1e3a8a 3px,#1e40af 3px,#1e40af 6px);color:transparent}
-.dealer{background:#fff;color:#111;border-radius:50%;width:18px;height:18px;display:inline-block;font-size:11px;font-weight:800;line-height:18px}
-.actions{position:sticky;bottom:0;background:var(--bg);padding:10px 0 calc(10px + env(safe-area-inset-bottom))}
+@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Inter:wght@400;600;800&display=swap');
+:root{--bg:#07060a;--felt:#0e6b3a;--felt2:#063d20;--ink:#f8f3e6;--mute:#a8a29e;--gold:#f6c453;--gold2:#b8860b;--red:#e11d48;--line:#2a2418;--panel:#121016}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);font:15px/1.45 Inter,system-ui,sans-serif;min-height:100vh;
+  background:radial-gradient(1200px 600px at 50% -10%,#3b0a1e 0%,transparent 60%),radial-gradient(900px 500px at 100% 100%,#1a0b2e 0%,transparent 60%),var(--bg)}
+body:before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.07;background-image:radial-gradient(#f6c453 1px,transparent 1px);background-size:22px 22px}
+h1{font-family:Cinzel,serif;font-weight:800;font-size:28px;margin:4px 0;letter-spacing:2px;
+  background:linear-gradient(180deg,#fff3c4,#f6c453 45%,#b8860b);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:0 0 30px rgba(246,196,83,.25)}
+h2{font-family:Cinzel,serif;font-size:15px;letter-spacing:1.5px;text-transform:uppercase;color:var(--gold);margin:0 0 10px}
+button,input{font:inherit}
+button{background:linear-gradient(180deg,#ffd978,#e0a92e 55%,#b07d12);color:#1a1205;border:0;border-radius:12px;padding:11px 16px;font-weight:800;cursor:pointer;
+  box-shadow:0 4px 0 #7a560b,0 8px 20px rgba(246,196,83,.25),inset 0 1px 0 rgba(255,255,255,.6);transition:transform .08s,box-shadow .08s;letter-spacing:.3px}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 #7a560b,0 4px 10px rgba(246,196,83,.2)}
+button.ghost{background:linear-gradient(180deg,#2a2433,#18141f);color:var(--ink);box-shadow:0 3px 0 #0a080d,inset 0 1px 0 rgba(255,255,255,.08);border:1px solid #3a3242}
+button.red{background:linear-gradient(180deg,#fb7185,#e11d48 55%,#9f1239);color:#fff;box-shadow:0 4px 0 #6b0f28,0 8px 20px rgba(225,29,72,.3)}
+button:disabled{opacity:.4}
+input{background:#0c0a10;color:var(--ink);border:1px solid #3a3242;border-radius:12px;padding:11px;width:100%;outline:none}
+input:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(246,196,83,.15)}
+.wrap{max-width:760px;margin:0 auto;padding:16px}.row{display:flex;gap:8px;align-items:center}.grow{flex:1}
+.card{background:linear-gradient(180deg,rgba(30,24,36,.92),rgba(16,13,20,.92));border:1px solid #3a2e1a;border-radius:18px;padding:16px;margin:12px 0;
+  box-shadow:0 10px 30px rgba(0,0,0,.45),inset 0 1px 0 rgba(246,196,83,.08);backdrop-filter:blur(6px)}
+.mute{color:var(--mute);font-size:13px}.err{color:var(--red);min-height:20px}.hidden{display:none!important}
+.pill{background:linear-gradient(180deg,#2a2433,#16121b);border:1px solid #4a3c22;border-radius:999px;padding:5px 12px;font-size:13px;color:var(--gold)}
+#bal,#tbal{font-family:Cinzel,serif}
+#bal{font-size:34px!important;background:linear-gradient(180deg,#fff3c4,#f6c453);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero{text-align:center;padding:26px 0 8px}.hero .suits{font-size:28px;letter-spacing:10px;color:var(--gold);opacity:.8}
+.hero .suits span:nth-child(even){color:var(--red)}
+/* table */
+.table{position:relative;height:380px;margin:26px 6px 10px;border-radius:220px;
+  background:radial-gradient(ellipse at 50% 40%,#16a35a 0%,var(--felt) 35%,var(--felt2) 80%);
+  border:14px solid #4a2a12;box-shadow:0 0 0 3px #c8963c,0 0 0 6px #2a160a,0 25px 60px rgba(0,0,0,.7),inset 0 0 60px rgba(0,0,0,.55)}
+.table:before{content:"FELT";position:absolute;left:50%;top:70%;transform:translate(-50%,-50%);font-family:Cinzel,serif;font-weight:800;font-size:34px;letter-spacing:10px;color:rgba(255,255,255,.06)}
+.table:after{content:"";position:absolute;inset:18px;border-radius:200px;border:2px solid rgba(246,196,83,.18)}
+.board{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);text-align:center;z-index:2;min-width:260px}
+#pot{display:inline-block;margin-top:10px;padding:5px 14px;border-radius:999px;background:rgba(0,0,0,.45);border:1px solid rgba(246,196,83,.5);color:var(--gold);font-weight:800}
+#pot:empty{display:none}
+#winmsg{margin-top:8px;font-weight:800;color:#fff3c4;text-shadow:0 0 12px rgba(246,196,83,.9);animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.65}}
+.seat{position:absolute;width:104px;transform:translate(-50%,-50%);text-align:center;font-size:12px;z-index:3}
+.seat .avatar{width:44px;height:44px;margin:0 auto -10px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;
+  color:#1a1205;background:linear-gradient(135deg,#ffe8a3,#c8963c);border:2px solid #fff3c4;box-shadow:0 4px 12px rgba(0,0,0,.6);position:relative;z-index:2}
+.seat .box{background:linear-gradient(180deg,#1b1620,#0c0a10);border:2px solid #4a3c22;border-radius:12px;padding:12px 4px 5px;box-shadow:0 6px 16px rgba(0,0,0,.6)}
+.seat .box b{color:#fff}.seat .stack{color:var(--gold);font-weight:800}
+.seat.turn .box{border-color:var(--gold);box-shadow:0 0 0 2px rgba(246,196,83,.4),0 0 24px rgba(246,196,83,.8);animation:glow 1s ease-in-out infinite alternate}
+.seat.turn .avatar{box-shadow:0 0 18px var(--gold)}
+@keyframes glow{to{box-shadow:0 0 0 2px rgba(246,196,83,.2),0 0 10px rgba(246,196,83,.4)}}
+.seat.folded{opacity:.4;filter:grayscale(.7)}.seat.me .box{border-color:#60a5fa}
+.seat.win .box{border-color:#fff3c4;box-shadow:0 0 30px #f6c453}
+.seat .bet{height:22px;margin-bottom:2px}
+.chip{display:inline-flex;align-items:center;gap:4px;font-weight:800;color:#fff;font-size:12px}
+.chip i{width:16px;height:16px;border-radius:50%;display:inline-block;background:radial-gradient(circle,#fff 0 28%,var(--chip,#e11d48) 30% 62%,#fff 64% 70%,var(--chip,#e11d48) 72%);box-shadow:0 2px 0 rgba(0,0,0,.5)}
+.empty .box{border-style:dashed;cursor:pointer;color:var(--gold);background:rgba(0,0,0,.35);padding:14px 4px}
+.empty .box:hover{background:rgba(246,196,83,.12)}
+/* cards */
+.c{display:inline-flex;flex-direction:column;justify-content:space-between;width:38px;height:54px;margin:2px;border-radius:6px;padding:3px 4px;
+  background:linear-gradient(180deg,#fff,#f1ece0);color:#111;font-weight:800;font-size:15px;line-height:1;box-shadow:0 4px 10px rgba(0,0,0,.5);
+  vertical-align:middle;animation:deal .35s cubic-bezier(.2,.8,.2,1.2) both}
+.c .s{align-self:flex-end;font-size:17px}.c.r{color:#c81e3a}
+.board .c{width:48px;height:68px;font-size:19px}.board .c .s{font-size:24px}
+.seat .c{width:30px;height:42px;font-size:12px}.seat .c .s{font-size:13px}
+.c.back{background:repeating-linear-gradient(45deg,#7f1d1d 0 4px,#991b1b 4px 8px);border:2px solid #fff3c4;color:transparent}
+@keyframes deal{from{transform:translateY(-40px) rotate(-12deg) scale(.6);opacity:0}}
+.dealer{background:radial-gradient(circle,#fff 55%,#ddd);color:#111;border-radius:50%;width:20px;height:20px;display:inline-block;font-size:11px;font-weight:800;line-height:20px;box-shadow:0 2px 4px rgba(0,0,0,.6)}
+.actions{position:sticky;bottom:0;padding:12px 0 calc(12px + env(safe-area-inset-bottom));background:linear-gradient(180deg,transparent,var(--bg) 25%)}
+.actions button{flex:1;min-width:80px;padding:14px 10px;font-size:16px}
+input[type=range]{accent-color:var(--gold);padding:0;border:0;background:none}
+#clock{color:var(--gold);font-weight:800}
 .log{font-size:12px;color:var(--mute);max-height:120px;overflow:auto}.chat{max-height:140px;overflow:auto;font-size:13px}
-table.t{width:100%;border-collapse:collapse;font-size:13px}table.t td,table.t th{padding:6px;border-bottom:1px solid var(--line);text-align:left}
+table.t{width:100%;border-collapse:collapse;font-size:13px}table.t td,table.t th{padding:7px;border-bottom:1px solid #2a2418;text-align:left}table.t th{color:var(--gold);font-weight:600}
+.ptt{background:linear-gradient(180deg,#fb7185,#e11d48 55%,#9f1239);color:#fff;box-shadow:0 4px 0 #6b0f28;user-select:none;-webkit-user-select:none;touch-action:none}
+.ptt.rec{animation:glow 0.6s infinite alternate;background:linear-gradient(180deg,#fde047,#f59e0b)}
+.mbtn{padding:5px 10px;font-size:12px;border-radius:999px}
+.roomrow{padding:10px 12px;border-radius:14px;background:linear-gradient(90deg,rgba(246,196,83,.08),transparent);border:1px solid #3a2e1a}
+@media (max-width:520px){.table{height:330px;border-width:10px}.seat{width:84px}.seat .avatar{width:36px;height:36px;font-size:15px}}
 </style>
 </head>
 <body>
 <div class="wrap">
   <!-- AUTH -->
   <div id="auth" class="hidden">
-    <h1>♠ Felt</h1><p class="mute">Private poker with friends. Play chips only.</p>
+    <div class="hero"><div class="suits"><span>♠</span><span>♥</span><span>♣</span><span>♦</span></div><h1 style="font-size:46px">FELT</h1><p class="mute">Private high-stakes poker for the crew · play chips only</p></div>
     <div class="card"><h2>Log in</h2>
       <input id="lu" placeholder="Username" autocapitalize="off"><br><br>
       <input id="lp" type="password" placeholder="Password"><br><br>
@@ -50,7 +103,7 @@ table.t{width:100%;border-collapse:collapse;font-size:13px}table.t td,table.t th
 
   <!-- LOBBY -->
   <div id="lobby" class="hidden">
-    <div class="row"><h1 class="grow">♠ Felt</h1><span class="pill" id="who"></span></div>
+    <div class="row"><h1 class="grow">♠ FELT</h1><span class="pill" id="who"></span></div>
     <div class="card row"><div class="grow"><div class="mute">Your chips</div><div style="font-size:26px;font-weight:800" id="bal"></div></div>
       <button class="ghost" onclick="logout()">Log out</button></div>
     <div class="card"><h2>Need chips?</h2>
@@ -92,7 +145,9 @@ table.t{width:100%;border-collapse:collapse;font-size:13px}table.t td,table.t th
     <div class="row" style="margin-top:8px"><input id="roomlink" readonly><button class="ghost" onclick="copy('roomlink')">Copy link</button></div>
     <div class="table" id="felt"><div class="board"><div id="boardCards"></div><div id="pot" style="margin-top:6px;font-weight:700"></div><div id="winmsg" style="color:var(--gold);font-size:13px"></div></div></div>
     <div class="actions" id="actions"></div>
-    <div class="card"><div class="row"><input id="chatIn" placeholder="Say something" onkeydown="if(event.key==='Enter')sendChat()"><button class="ghost" onclick="sendChat()">Send</button></div>
+    <div class="card"><div class="row"><button id="ptt" class="ptt">🎙️ Hold to talk</button><div class="grow mute" id="talking"></div></div>
+      <div class="row" style="margin-top:8px"><input id="chatIn" placeholder="Say something" onkeydown="if(event.key==='Enter')sendChat()"><button class="ghost" onclick="sendChat()">Send</button></div>
+      <div id="muteList" class="row" style="flex-wrap:wrap;margin-top:8px"></div>
       <div class="chat" id="chat"></div></div>
     <div class="card"><div class="log" id="log"></div></div>
   </div>
@@ -128,6 +183,14 @@ async function boot(){
   try { me = await api('/api/me'); } catch { return show('auth'); }
   sock = io({ auth: { token } });
   sock.on('table', v => { view = v; renderTable(); });
+  sock.on('voice', ({ from, data, mime }) => {
+    if (muted.has(from)) return;
+    const a = new Audio(URL.createObjectURL(new Blob([data], { type: mime })));
+    $('#talking').textContent = '🔊 ' + from + ' is talking…';
+    a.onended = () => $('#talking').textContent = '';
+    a.play().catch(() => { $('#talking').textContent = 'Tap the table once to allow sound'; });
+  });
+  setupPtt();
   sock.on('connect', () => { if (sock.room) sock.emit('join', sock.room, r => r.balance != null && setBal(r.balance)); });
   const room = params.get('room');
   room ? goRoom(room) : toLobby();
@@ -144,7 +207,7 @@ async function toLobby(){
     : 'Telegram login and alerts are coming soon.';
   loadMyRequests();
   const rooms = await api('/api/rooms');
-  $('#rooms').innerHTML = rooms.map(r => `<div class="row" style="margin:6px 0"><div class="grow"><b>${esc(r.name)}</b> <span class="mute">${r.sb}/${r.bb} · ${r.players}/${r.maxSeats} seated${r.private?' · private':''}</span></div><button class="ghost" onclick="goRoom('${r.code}')">Open</button></div>`).join('') || '<div class="mute">No public rooms. Ask for a room link or create one.</div>';
+  $('#rooms').innerHTML = rooms.map(r => `<div class="row roomrow" style="margin:8px 0"><div class="grow"><b>♣ ${esc(r.name)}</b> <span class="mute">${r.sb}/${r.bb} · ${r.players}/${r.maxSeats} seated${r.private?' · private':''}</span></div><button class="ghost" onclick="goRoom('${r.code}')">Open</button></div>`).join('') || '<div class="mute">No public rooms. Ask for a room link or create one.</div>';
   if (me.isAdmin) loadAdmin();
 }
 async function createRoom(){
@@ -175,6 +238,7 @@ async function connectTg(){ try { const r = await api('/api/telegram/link', {});
 async function saveTg(){ try { const r = await api('/api/admin/telegram', { token: $('#tgToken').value }); $('#tgToken').value=''; loadHouse(); alertMsg('Bot @' + r.botName + ' connected'); } catch(e){ $('#tgAdmin').textContent = e.message; } }
 async function decideReq(id, approve){ try { await api('/api/admin/requests/' + id, { approve }); loadAdmin(); } catch(e){ alertMsg(e.message); } }
 async function updateServer(){ $('#updMsg').textContent = 'Updating…'; try { await api('/api/admin/update', {}); $('#updMsg').textContent = 'Updated — restarting, refresh in 10s'; } catch(e){ $('#updMsg').textContent = e.message; } }
+async function houseMute(id, m){ try { await api('/api/admin/mute', { userId: id, muted: !!m }); loadAdmin(); } catch(e){ alertMsg(e.message); } }
 async function runAgent(a){ try { await api('/api/admin/run/' + a, {}); loadHouse(); } catch(e){ alertMsg(e.message); } }
 async function loadAdmin(){
   $('#adminCard').classList.remove('hidden'); $('#houseCard').classList.remove('hidden');
@@ -183,7 +247,7 @@ async function loadAdmin(){
   const { users, ledger } = await api('/api/admin/users');
   const byId = Object.fromEntries(users.map(u => [u.id, u.username]));
   $('#users').innerHTML = '<tr><th>Player</th><th>Chips</th><th>Invited by</th><th></th></tr>' + users.map(u => `<tr><td>${esc(u.username)}${u.is_admin?' (house)':''}</td><td>${u.balance.toLocaleString()}</td><td>${esc(byId[u.referred_by]||'—')}</td>
-    <td class="row"><input id="g${u.id}" type="number" placeholder="+/-" style="width:80px"><button onclick="grant(${u.id})">Give</button></td></tr>`).join('');
+    <td class="row"><input id="g${u.id}" type="number" placeholder="+/-" style="width:80px"><button onclick="grant(${u.id})">Give</button>${u.is_admin ? '' : `<button class="ghost mbtn" onclick="houseMute(${u.id},${u.muted ? 0 : 1})">${u.muted ? 'Unmute' : 'Mute'}</button>`}</td></tr>`).join('');
   $('#ledger').innerHTML = ledger.map(l => `<div>${new Date(l.ts).toLocaleString()} · ${esc(l.username)} · ${l.delta>0?'+':''}${l.delta} · ${esc(l.reason)}</div>`).join('');
 }
 async function grant(id){ try{ await api('/api/admin/grant',{userId:id,amount:$('#g'+id).value}); loadAdmin(); toLobbyBal(); }catch(e){ alertMsg(e.message) } }
@@ -203,7 +267,9 @@ function flash(m){ $('#winmsg').textContent = m; }
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const SUIT = { s:'♠', h:'♥', d:'♦', c:'♣' };
-const card = c => c === 'X' ? '<span class="c back">XX</span>' : `<span class="c ${'hd'.includes(c[1])?'r':''}">${c[0]==='T'?'10':c[0]}${SUIT[c[1]]}</span>`;
+const card = c => c === 'X' ? '<span class="c back"></span>' : `<span class="c ${'hd'.includes(c[1])?'r':''}"><span>${c[0]==='T'?'10':c[0]}</span><span class="s">${SUIT[c[1]]}</span></span>`;
+const chipColor = n => n >= 1000 ? '#111827' : n >= 500 ? '#7c3aed' : n >= 100 ? '#16a34a' : n >= 25 ? '#2563eb' : '#e11d48';
+const chip = n => `<span class="chip"><i style="--chip:${chipColor(n)}"></i>${n.toLocaleString()}</span>`;
 
 function seatPos(i, n){ const a = Math.PI/2 + (2*Math.PI*i)/n; return { x: 50 + 44*Math.cos(a), y: 50 + 42*Math.sin(a) }; }
 
@@ -220,20 +286,23 @@ function renderTable(){
     el.style.left = p.x + '%'; el.style.top = p.y + '%';
     if (!s) {
       el.className = 'seat empty';
-      el.innerHTML = `<div class="box">${v.mySeat < 0 ? 'Sit here' : 'Open'}</div>`;
+      el.innerHTML = `<div class="box">${v.mySeat < 0 ? '♠ SIT' : 'Open'}</div>`;
       if (v.mySeat < 0) el.onclick = () => { const amt = prompt(`Buy-in (${v.minBuy}-${v.maxBuy})`, v.maxBuy); if (amt) emit('sit', { seat: i, amount: Number(amt) }); };
     } else {
-      el.className = 'seat' + (h && h.toAct === i ? ' turn' : '') + (s.folded ? ' folded' : '') + (i === v.mySeat ? ' me' : '');
+      const won = h && h.done && h.winners.some(w => w.seat === i);
+      el.className = 'seat' + (h && h.toAct === i ? ' turn' : '') + (s.folded ? ' folded' : '') + (i === v.mySeat ? ' me' : '') + (won ? ' win' : '');
       const cards = Array.isArray(s.cards) ? s.cards.map(card).join('') : s.cards === 'hidden' && !s.folded ? card('X') + card('X') : '';
-      el.innerHTML = `<div class="bet">${s.bet || ''}</div><div class="box">${v.dealer === i ? '<span class="dealer">D</span> ' : ''}<b>${esc(s.name)}</b><br>${s.stack.toLocaleString()}${s.allIn ? ' · ALL-IN' : ''}${s.sittingOut ? ' · away' : ''}<div>${cards}</div></div>`;
+      el.innerHTML = `<div class="bet">${s.bet ? chip(s.bet) : ''}</div><div class="avatar">${esc(s.name[0].toUpperCase())}</div><div class="box">${v.dealer === i ? '<span class="dealer">D</span> ' : ''}<b>${esc(s.name)}</b><br><span class="stack">${s.stack.toLocaleString()}</span>${s.allIn ? ' <b style="color:#fb7185">ALL-IN</b>' : ''}${s.sittingOut ? ' · away' : ''}<div>${cards}</div></div>`;
     }
     felt.appendChild(el);
   });
   $('#boardCards').innerHTML = h ? h.board.map(card).join('') : '<span class="mute">Waiting for 2+ players…</span>';
-  $('#pot').textContent = h ? 'Pot ' + h.pot.toLocaleString() + (h.done && h.rake ? ` · rake ${h.rake}` : '') : '';
+  $('#pot').innerHTML = h ? '🪙 POT ' + h.pot.toLocaleString() + (h.done && h.rake ? ` <span class="mute">· rake ${h.rake}</span>` : '') : '';
   $('#winmsg').textContent = h && h.done ? h.winners.map(w => `${v.seats[w.seat]?.name || 'Player'} wins ${w.amount}${w.hand ? ' — ' + w.hand : ''}`).join(' · ') : '';
   $('#log').innerHTML = v.log.slice().reverse().map(esc).join('<br>');
-  $('#chat').innerHTML = v.chat.slice().reverse().map(c => `<div><b>${esc(c.name)}:</b> ${esc(c.text)}</div>`).join('');
+  const names = [...new Set(v.seats.filter(Boolean).map(x => x.name))].filter(n => n !== me.username);
+  $('#muteList').innerHTML = names.map(n => `<button class="ghost mbtn" onclick="toggleMute('${esc(n)}')">${muted.has(n) ? '🔇' : '🔊'} ${esc(n)}</button>`).join('');
+  $('#chat').innerHTML = v.chat.slice().reverse().filter(c => !muted.has(c.name)).map(c => `<div><b>${esc(c.name)}:</b> ${esc(c.text)}</div>`).join('');
   renderActions();
 }
 
@@ -259,6 +328,26 @@ function renderActions(){
 function startClock(){ const h = view.hand; if (!h || h.done) return; tick = setInterval(() => { const c = $('#clock'); if (c) c.textContent = Math.max(0, Math.ceil((h.deadline - Date.now())/1000)) + 's'; }, 250); }
 function act(type, amount){ emit('action', { type, amount: Number(amount) || 0 }); }
 function topup(){ const amt = prompt('How many chips to add from your bank?', view.maxBuy - view.seats[view.mySeat].stack); if (amt) emit('topup', { amount: Number(amt) }); }
+const muted = new Set(JSON.parse(localStorage.getItem('felt_muted') || '[]'));
+function toggleMute(n){ muted.has(n) ? muted.delete(n) : muted.add(n); localStorage.setItem('felt_muted', JSON.stringify([...muted])); renderTable(); }
+function setupPtt(){
+  const b = $('#ptt'); let rec = null, chunks = [], stream = null;
+  const start = async e => {
+    e.preventDefault(); if (rec) return;
+    try { stream = stream || await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch { $('#talking').textContent = 'Microphone blocked: allow it in your browser settings'; return; }
+    chunks = []; rec = new MediaRecorder(stream);
+    rec.ondataavailable = ev => chunks.push(ev.data);
+    rec.onstop = async () => {
+      const blob = new Blob(chunks, { type: rec.mimeType }); const mime = rec.mimeType; rec = null;
+      if (blob.size > 2000) sock.emit('voice', { data: await blob.arrayBuffer(), mime });
+    };
+    rec.start(); b.classList.add('rec'); b.textContent = '🔴 Talking… release to send';
+    setTimeout(() => rec && rec.state === 'recording' && stop(), 15000);
+  };
+  const stop = () => { if (rec && rec.state === 'recording') rec.stop(); b.classList.remove('rec'); b.textContent = '🎙️ Hold to talk'; };
+  b.addEventListener('pointerdown', start); b.addEventListener('pointerup', stop); b.addEventListener('pointerleave', stop); b.addEventListener('pointercancel', stop);
+}
 function sendChat(){ const t = $('#chatIn').value.trim(); if (t) { sock.emit('chat', t); $('#chatIn').value = ''; } }
 boot();
 </script>

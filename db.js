@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS link_tokens (token TEXT PRIMARY KEY, user_id INTEGER,
 `);
 // migrations for rooms created before rake existed
 for (const col of ['rake_pct REAL', 'rake_cap INTEGER']) { try { db.exec(`ALTER TABLE rooms ADD COLUMN ${col}`); } catch {} }
-for (const col of ['tg_chat_id TEXT', 'tg_username TEXT']) { try { db.exec(`ALTER TABLE users ADD COLUMN ${col}`); } catch {} }
+for (const col of ['tg_chat_id TEXT', 'tg_username TEXT', 'muted INTEGER DEFAULT 0']) { try { db.exec(`ALTER TABLE users ADD COLUMN ${col}`); } catch {} }
 const getSetting = k => db.prepare('SELECT value FROM settings WHERE key=?').get(k)?.value;
 const setSetting = (k, v) => db.prepare('INSERT OR REPLACE INTO settings (key,value) VALUES (?,?)').run(k, v);
 function newToken(userId, kind, ttlMs) {
@@ -70,7 +70,7 @@ const q = {
   setSeat: db.prepare('INSERT OR REPLACE INTO seats (room_id,seat,user_id,stack) VALUES (?,?,?,?)'),
   clearSeat: db.prepare('DELETE FROM seats WHERE room_id=? AND seat=?'),
   allSeats: db.prepare('SELECT * FROM seats'),
-  users: db.prepare('SELECT id,username,balance,invite_code,referred_by,is_admin,created_at FROM users ORDER BY id'),
+  users: db.prepare('SELECT id,username,balance,invite_code,referred_by,is_admin,created_at,muted,tg_username FROM users ORDER BY id'),
   ledger: db.prepare('SELECT l.*, u.username FROM ledger l JOIN users u ON u.id=l.user_id ORDER BY l.id DESC LIMIT 200'),
 };
 
