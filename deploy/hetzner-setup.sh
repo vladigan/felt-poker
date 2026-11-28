@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # One-command install/update of Felt on an Ubuntu/Debian server (e.g. Hetzner).
-# Usage:  ADMIN_USERNAME=house ADMIN_PASSWORD='strong-pass' bash hetzner-setup.sh
+# Usage:  bash hetzner-setup.sh <admin-username> <admin-password>   (or set ADMIN_USERNAME / ADMIN_PASSWORD)
 # Runs Felt as a systemd service on port 3100 and serves it over HTTPS via Caddy at https://<ip>.sslip.io
 # (or set DOMAIN=poker.example.com). Re-run any time to update.
 set -euo pipefail
+ADMIN_USERNAME="${ADMIN_USERNAME:-${1:-house}}"; ADMIN_PASSWORD="${ADMIN_PASSWORD:-${2:-}}"
 REPO="${REPO:-https://github.com/vladigan/felt-poker.git}"
 DIR=/opt/felt; PORT="${PORT:-3100}"
 IP=$(curl -4 -s https://ifconfig.me || hostname -I | awk '{print $1}')
@@ -21,7 +22,7 @@ chown -R felt:felt /var/lib/felt
 
 ENVF=/etc/felt.env
 if [ ! -f "$ENVF" ]; then
-  : "${ADMIN_PASSWORD:?Set ADMIN_PASSWORD on first install}"
+  [ -n "$ADMIN_PASSWORD" ] || { echo "Pass the admin password on first install"; exit 1; }
   printf 'PORT=%s\nDATA_DIR=/var/lib/felt\nADMIN_USERNAME=%s\nADMIN_PASSWORD=%s\nRAKE_PCT=5\nRAKE_CAP_BB=3\n# WEBHOOK_URL=\n' \
     "$PORT" "${ADMIN_USERNAME:-house}" "$ADMIN_PASSWORD" > "$ENVF"
   chmod 600 "$ENVF"
