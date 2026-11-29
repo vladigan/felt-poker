@@ -50,7 +50,7 @@ const auth = (req, res, next) => {
 };
 const admin = (req, res, next) => req.user.is_admin ? next() : res.status(403).json({ error: 'House only' });
 const fail = (res, e) => res.status(400).json({ error: e.message || String(e) });
-const pub = u => ({ id: u.id, username: u.username, balance: u.balance, inviteCode: u.invite_code, isAdmin: !!u.is_admin, telegram: u.tg_username ? '@' + u.tg_username : (u.tg_chat_id ? 'linked' : null), telegramReady: tg.status().connected });
+const pub = u => ({ avatar: u.avatar || null, id: u.id, username: u.username, balance: u.balance, inviteCode: u.invite_code, isAdmin: !!u.is_admin, telegram: u.tg_username ? '@' + u.tg_username : (u.tg_chat_id ? 'linked' : null), telegramReady: tg.status().connected });
 
 app.post('/api/signup', (req, res) => {
   try {
@@ -74,6 +74,13 @@ app.post('/api/magic', (req, res) => {
   const t = useToken(String(req.body.token || ''), 'login');
   if (!t) return res.status(400).json({ error: 'Login link expired. Send /login to the bot again.' });
   res.json({ token: sessionFor(t.user_id), user: pub(q.userById.get(t.user_id)) });
+});
+const AVATARS = ['🦈','🐺','🦁','🐯','🦅','🐍','🦊','🐻','🤠','😎','👑','💎','🔥','🎩','🃏','🍀'];
+app.post('/api/avatar', auth, (req, res) => {
+  const a = String(req.body.avatar || ''); if (!AVATARS.includes(a)) return res.status(400).json({ error: 'Pick an avatar' });
+  db.prepare('UPDATE users SET avatar=? WHERE id=?').run(a, req.user.id);
+  for (const t of tables.values()) { const i = t.seatOf(req.user.id); if (i >= 0) { t.seats[i].avatar = a; broadcast(t); } }
+  res.json({ ok: true });
 });
 app.post('/api/password', auth, (req, res) => {
   try {
@@ -194,7 +201,8 @@ io.on('connection', sock => {
   sock.on('join', (c, cb) => {
     const t = tables.get(String(c || '').toUpperCase());
     if (!t) return cb?.({ error: 'Room not found' });
-    sock.data.room = t.code;
+    if (sock.data.room) sock.leave('room:' + sock.data.room);
+    sock.data.room = t.code; sock.join('room:' + t.code);
     sock.emit('table', t.view(uid));
     cb?.({ ok: true, balance: fresh().balance });
   });
@@ -210,6 +218,11 @@ io.on('connection', sock => {
     if (data.byteLength > 600000) return;
     for (const [, other] of io.of('/').sockets)
       if (other !== sock && other.data.room === t.code) other.emit('voice', { from: sock.data.user.username, data, mime: String(mime).slice(0, 60) });
+  });
+  sock.on('react', emoji => {
+    const t = table(); if (!t || sock.data.user.muted || !['😂','🔥','😱','👏','🤡','💀','😤','🫡'].includes(emoji)) return;
+    const now = Date.now(); if (now - (sock.data.lastReact || 0) < 1500) return; sock.data.lastReact = now;
+    io.to('room:' + t.code).emit('react', { name: sock.data.user.username, emoji });
   });
   sock.on('chat', text => {
     const t = table(); if (!t || !text || sock.data.user.muted) return;

@@ -87,12 +87,30 @@ function daily() {
   return body;
 }
 
-const AGENTS = { integrity, daily };
+// weekly recap: posted to everyone who linked Telegram
+function weekly() {
+  const since = Date.now() - 7 * DAY, hands = handsSince(since), net = {}; let big = { pot: 0 };
+  for (const h of hands) { if (h.pot > big.pot) big = { pot: h.pot, winner: h.players.filter(p => p.won > 0).map(p => p.name).join(' & ') };
+    for (const p of h.players) net[p.name] = (net[p.name] || 0) + (p.net || 0); }
+  const ranked = Object.entries(net).sort((a, b) => b[1] - a[1]);
+  const duels = db.prepare("SELECT COUNT(*) n FROM duels WHERE status='done' AND done_ts>=?").get(since).n;
+  const body = { hands: hands.length, top: ranked.slice(0, 3), bottom: ranked.slice(-1)[0], big, duels };
+  store('weekly', body);
+  if (hands.length || duels) {
+    const text = `🃏 FELT WEEKLY\n${hands.length} hands · ${duels} duels\n` +
+      ranked.slice(0, 3).map(([n, v], i) => `${['🥇','🥈','🥉'][i]} ${n} ${v >= 0 ? '+' : ''}${v}`).join('\n') +
+      (big.pot ? `\n💰 Biggest pot: ${big.pot} → ${big.winner}` : '') + (body.bottom && body.bottom[1] < 0 ? `\n🐟 Donkey of the week: ${body.bottom[0]} (${body.bottom[1]})` : '');
+    try { require('./telegram').broadcastAll(text); } catch (e) { console.error('weekly', e.message); }
+  }
+  return body;
+}
+const AGENTS = { integrity, daily, weekly };
 
 module.exports = {
   start(t, d) {
     if (t) tables = t; if (d) duelsMod = d;
     setInterval(() => { try { integrity(); } catch (e) { console.error('integrity', e); } }, H);
+    setInterval(() => { try { const w = last('weekly'); if (!w || Date.now() - w.ts > 7 * DAY) weekly(); } catch (e) { console.error('weekly', e); } }, 60 * 60e3);
     setInterval(() => { try { const d = last('daily'); if (!d || Date.now() - d.ts > DAY) daily(); } catch (e) { console.error('daily', e); } }, 10 * 60e3);
   },
   run(name) { if (!AGENTS[name]) throw new Error('Unknown agent'); return AGENTS[name](); },

@@ -107,6 +107,7 @@ async function start(newTokenValue) {
 }
 
 module.exports = {
+  broadcastAll: text => Promise.all(db.prepare('SELECT tg_chat_id FROM users WHERE tg_chat_id IS NOT NULL').all().map(u => send(u.tg_chat_id, text))),
   start, notifyUser, notifyAdmins, createRequest, decide,
   status: () => ({ connected: !!token, botName }),
   linkUrl(userId) { if (!botName) throw new Error('Telegram is not set up yet'); return `https://t.me/${botName}?start=link_${newToken(userId, 'tglink', 30 * 60e3)}`; },

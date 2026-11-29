@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS link_tokens (token TEXT PRIMARY KEY, user_id INTEGER,
 // migrations for rooms created before rake existed
 for (const col of ['rake_pct REAL', 'rake_cap INTEGER', "game TEXT DEFAULT 'holdem'", "kind TEXT DEFAULT 'cash'"]) { try { db.exec(`ALTER TABLE rooms ADD COLUMN ${col}`); } catch {} }
 for (const col of ['board TEXT', 'game TEXT', 'sng_pot INTEGER']) { try { db.exec(`ALTER TABLE hands ADD COLUMN ${col}`); } catch {} }
-for (const col of ['tg_chat_id TEXT', 'tg_username TEXT', 'muted INTEGER DEFAULT 0']) { try { db.exec(`ALTER TABLE users ADD COLUMN ${col}`); } catch {} }
+for (const col of ['tg_chat_id TEXT', 'tg_username TEXT', 'muted INTEGER DEFAULT 0', 'avatar TEXT']) { try { db.exec(`ALTER TABLE users ADD COLUMN ${col}`); } catch {} }
 const getSetting = k => db.prepare('SELECT value FROM settings WHERE key=?').get(k)?.value;
 const setSetting = (k, v) => db.prepare('INSERT OR REPLACE INTO settings (key,value) VALUES (?,?)').run(k, v);
 function newToken(userId, kind, ttlMs) {

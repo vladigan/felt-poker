@@ -62,7 +62,7 @@ class Table {
     if (this.sng) {
       if (this.sng.started) throw new Error('Tournament already running — wait for the next one');
       adjust(user.id, -this.minBuy, `sng buy-in ${this.name}`);
-      this.seats[seat] = { userId: user.id, name: user.username, stack: this.maxBuy, sittingOut: false, timeouts: 0, leaving: false };
+      this.seats[seat] = { avatar: user.avatar, userId: user.id, name: user.username, stack: this.maxBuy, sittingOut: false, timeouts: 0, leaving: false };
       this.persist(seat);
       this.note(`${user.username} registers (${this.seats.filter(Boolean).length}/${this.maxSeats})`);
       if (this.seats.every(Boolean)) this.startTournament();
@@ -71,7 +71,7 @@ class Table {
     amount = Math.floor(amount);
     if (!(amount >= this.minBuy && amount <= this.maxBuy)) throw new Error(`Buy-in must be ${this.minBuy}-${this.maxBuy}`);
     adjust(user.id, -amount, `buy-in ${this.name}`);
-    this.seats[seat] = { userId: user.id, name: user.username, stack: amount, sittingOut: false, timeouts: 0, leaving: false };
+    this.seats[seat] = { avatar: user.avatar, userId: user.id, name: user.username, stack: amount, sittingOut: false, timeouts: 0, leaving: false };
     this.persist(seat);
     this.note(`${user.username} sits down with ${amount}`);
     this.maybeStart();
@@ -278,7 +278,8 @@ class Table {
     const next = order[order.indexOf(h.street) + 1];
     if (!next) return this.finish();
     deal(next === 'flop' ? 3 : 1); h.street = next;
-    if (canAct.length < 2) { // everyone all-in: run it out
+    if (canAct.length < 2) { // everyone all-in: reveal and run it out
+      if (!h.allInShow) { h.allInShow = true; for (const i of this.live()) h.shown[i] = h.p[i].hole; this.note('🔥 ALL IN — running it out'); }
       this.onUpdate(this);
       this.timer = setTimeout(() => this.endStreet(), 1200);
       return;
@@ -294,6 +295,7 @@ class Table {
     let live = this.live();
     const net = Object.fromEntries(ids.map(i => [i, -h.p[i].total]));
     if (live.length > 1) while (h.board.length < 5) { h.deck.pop(); h.board.push(h.deck.pop()); }
+    else { const d = [...h.deck], rb = [...h.board]; while (rb.length < 5) { d.pop(); rb.push(d.pop()); } h.rabbit = rb.slice(h.board.length); }
 
     // build pots (main + side pots) from what each player put in
     const pots = [];
@@ -360,12 +362,12 @@ class Table {
         nextLevelAt: this.sng.started ? this.sng.levelAt + (this.sng.level + 1) * LEVEL_MS : null, registered: this.seats.filter(Boolean).length, lastResults: this.sng.lastResults || null },
       dealer: this.dealer, mySeat: me, handNo: this.handNo, log: this.log.slice(-12), chat: this.chat.slice(-30),
       seats: this.seats.map((s, i) => s && {
-        name: s.name, stack: s.stack, sittingOut: s.sittingOut,
+        name: s.name, stack: s.stack, sittingOut: s.sittingOut, avatar: s.avatar || null,
         bet: h?.p[i]?.bet || 0, folded: h?.p[i]?.folded ?? null, allIn: h?.p[i]?.allIn || false,
         cards: h?.p[i] ? (i === me ? h.p[i].hole : h.shown[i] || 'hidden') : null,
       }),
       hand: h && {
-        board: h.board, street: h.street, rake: h.rake || 0, toAct: h.toAct, deadline: h.deadline, done: h.done, winners: h.winners,
+        board: h.board, street: h.street, rake: h.rake || 0, rabbit: h.done ? h.rabbit || null : null, allIn: !!h.allInShow, toAct: h.toAct, deadline: h.deadline, done: h.done, winners: h.winners,
         pot: Object.values(h.p).reduce((t, p) => t + p.total, 0),
         currentBet: h.currentBet, minRaiseTo: h.currentBet + h.minRaise,
         toCall: me >= 0 && h.p[me] ? Math.max(0, h.currentBet - h.p[me].bet) : 0,

@@ -85,6 +85,12 @@ table.t{width:100%;border-collapse:collapse;font-size:13px}table.t td,table.t th
 .duel.win{border-color:var(--gold);box-shadow:0 0 14px rgba(246,196,83,.4)}
 .die{display:inline-block;width:26px;height:26px;line-height:26px;text-align:center;background:#fff;color:#111;border-radius:6px;font-weight:800;margin:0 2px;animation:deal .4s both}
 .hrow{font-size:13px;padding:8px 0;border-bottom:1px solid #2a2418}
+.avp{cursor:pointer;padding:4px;border-radius:10px;display:inline-block}.avp.on{background:rgba(246,196,83,.25);outline:2px solid var(--gold)}
+.rbtn{background:rgba(0,0,0,.35);border:1px solid #3a2e1a;border-radius:999px;font-size:20px;padding:4px 9px;cursor:pointer}
+.float{position:absolute;font-size:34px;z-index:9;pointer-events:none;animation:floatUp 2.2s ease-out forwards}
+@keyframes floatUp{from{transform:translate(-50%,0) scale(.6);opacity:1}to{transform:translate(-50%,-90px) scale(1.4);opacity:0}}
+.c.ghost{opacity:.35;filter:grayscale(.4)}
+#allin{font-family:Cinzel,serif;font-weight:800;color:#fb7185;letter-spacing:3px;text-shadow:0 0 14px #e11d48;animation:pulse .6s infinite}
 .roomrow{padding:10px 12px;border-radius:14px;background:linear-gradient(90deg,rgba(246,196,83,.08),transparent);border:1px solid #3a2e1a}
 @media (max-width:520px){.table{height:330px;border-width:10px}.seat{width:84px}.seat .avatar{width:36px;height:36px;font-size:15px}}
 </style>
@@ -140,6 +146,7 @@ table.t{width:100%;border-collapse:collapse;font-size:13px}table.t td,table.t th
       <button onclick="createRoom()">Create</button><div class="err" id="rerr"></div></div>
     <div class="card"><h2>Account</h2>
       <div class="row"><input id="pwCur" type="password" placeholder="Current password"><input id="pwNew" type="password" placeholder="New password"><button class="ghost" onclick="changePw()">Change</button></div>
+      <div style="margin-top:10px" class="mute">Avatar</div><div id="avPick" style="font-size:24px;margin-top:4px"></div>
       <div class="row" style="margin-top:8px"><label class="row mute"><input type="checkbox" id="sndOn" style="width:auto" onchange="localStorage.setItem('felt_snd', this.checked ? '1' : '0')"> Sounds</label></div>
       <div class="mute" id="pwMsg"></div></div>
     <div class="card hidden" id="reqCard"><h2>Chip requests</h2><div id="pending"></div></div>
@@ -164,6 +171,7 @@ table.t{width:100%;border-collapse:collapse;font-size:13px}table.t td,table.t th
     <div class="row" style="margin-top:8px"><input id="roomlink" readonly><button class="ghost" onclick="copy('roomlink')">Copy link</button></div>
     <div class="card hidden" id="sngBar" style="text-align:center"></div>
     <div class="table" id="felt"><div class="board"><div id="boardCards"></div><div id="pot" style="margin-top:6px;font-weight:700"></div><div id="winmsg" style="color:var(--gold);font-size:13px"></div></div></div>
+    <div class="row" id="reacts" style="justify-content:center;gap:4px;margin:-4px 0 4px"></div>
     <div class="actions" id="actions"></div>
     <div class="card"><div class="row"><button id="ptt" class="ptt">🎙️ Hold to talk</button><div class="grow mute" id="talking"></div></div>
       <div class="row" style="margin-top:8px"><input id="chatIn" placeholder="Say something" onkeydown="if(event.key==='Enter')sendChat()"><button class="ghost" onclick="sendChat()">Send</button></div>
@@ -204,6 +212,14 @@ async function boot(){
   try { me = await api('/api/me'); } catch { return show('auth'); }
   sock = io({ auth: { token } });
   sock.on('table', v => { const prev = view; view = v; sounds(prev, v); renderTable(); });
+  sock.on('react', ({ name, emoji }) => {
+    if (muted.has(name) || !view) return; const i = view.seats.findIndex(s => s && s.name === name);
+    const seatEls = [...document.querySelectorAll('#felt .seat')];
+    const off = view.mySeat >= 0 ? view.mySeat : 0, n = view.seats.length, pos = seatPos(((i < 0 ? 0 : i) - off + n) % n, n);
+    const f = document.createElement('div'); f.className = 'float'; f.textContent = emoji; f.style.left = pos.x + '%'; f.style.top = (pos.y - 8) + '%';
+    $('#felt').appendChild(f); setTimeout(() => f.remove(), 2300); snd(1200, 0.06, 'sine', 0.06);
+  });
+  $('#reacts').innerHTML = ['😂','🔥','😱','👏','🤡','💀','😤','🫡'].map(e => `<button class="rbtn" onclick="sock.emit('react','${e}')">${e}</button>`).join('');
   sock.on('duels', () => { if (!$('#lobby').classList.contains('hidden')) loadDuels(); });
   sock.on('voice', ({ from, data, mime }) => {
     if (muted.has(from)) return;
@@ -227,7 +243,7 @@ async function toLobby(){
   $('#tgStatus').innerHTML = me.telegram ? `Connected (${esc(me.telegram)}). Message the bot <b>/login</b> for a one-tap login link, or <b>/chips 500</b> to request chips.`
     : me.telegramReady ? 'Connect Telegram to get notified when chips are approved and to log in without a password.<br><br><button onclick="connectTg()">Connect Telegram</button>'
     : 'Telegram login and alerts are coming soon.';
-  loadMyRequests(); loadDuels(); loadBoard();
+  loadMyRequests(); loadDuels(); loadBoard(); renderAv();
   $('#sndOn').checked = localStorage.getItem('felt_snd') !== '0';
   const rooms = await api('/api/rooms');
   $('#rooms').innerHTML = rooms.map(r => `<div class="row roomrow" style="margin:8px 0"><div class="grow"><b>${r.kind === 'sng' ? '🏆' : '♣'} ${esc(r.name)}</b> <span class="mute">${r.game === 'omaha' ? 'Omaha' : "Hold'em"} · ${r.kind === 'sng' ? `Sit-and-go · buy-in ${r.buyIn} · ${r.players}/${r.maxSeats}${r.running ? ' · running' : ''}` : `${r.sb}/${r.bb} · ${r.players}/${r.maxSeats} seated`}${r.private?' · private':''}</span></div><button class="ghost" onclick="goRoom('${r.code}')">Open</button></div>`).join('') || '<div class="mute">No public rooms. Ask for a room link or create one.</div>';
@@ -321,11 +337,13 @@ function renderTable(){
       const won = h && h.done && h.winners.some(w => w.seat === i);
       el.className = 'seat' + (h && h.toAct === i ? ' turn' : '') + (s.folded ? ' folded' : '') + (i === v.mySeat ? ' me' : '') + (won ? ' win' : '');
       const cards = Array.isArray(s.cards) ? s.cards.map(card).join('') : s.cards === 'hidden' && !s.folded ? card('X') + card('X') : '';
-      el.innerHTML = `<div class="bet">${s.bet ? chip(s.bet) : ''}</div><div class="avatar">${esc(s.name[0].toUpperCase())}</div><div class="box">${v.dealer === i ? '<span class="dealer">D</span> ' : ''}<b>${esc(s.name)}</b><br><span class="stack">${s.stack.toLocaleString()}</span>${s.allIn ? ' <b style="color:#fb7185">ALL-IN</b>' : ''}${s.sittingOut ? ' · away' : ''}<div>${cards}</div></div>`;
+      el.innerHTML = `<div class="bet">${s.bet ? chip(s.bet) : ''}</div><div class="avatar">${s.avatar ? s.avatar : esc(s.name[0].toUpperCase())}</div><div class="box">${v.dealer === i ? '<span class="dealer">D</span> ' : ''}<b>${esc(s.name)}</b><br><span class="stack">${s.stack.toLocaleString()}</span>${s.allIn ? ' <b style="color:#fb7185">ALL-IN</b>' : ''}${s.sittingOut ? ' · away' : ''}<div>${cards}</div></div>`;
     }
     felt.appendChild(el);
   });
-  $('#boardCards').innerHTML = h ? h.board.map(card).join('') : '<span class="mute">Waiting for 2+ players…</span>';
+  $('#boardCards').innerHTML = h ? (h.allIn && !h.done ? '<div id="allin">ALL IN</div>' : '') + h.board.map(card).join('') +
+    (h.rabbit ? h.rabbit.map(c => card(c).replace('class="c', 'class="c ghost')).join('') + '<div class="mute" style="font-size:11px">🐇 rabbit hunt</div>' : '')
+    : '<span class="mute">Waiting for 2+ players…</span>';
   $('#pot').innerHTML = h ? '🪙 POT ' + h.pot.toLocaleString() + (h.done && h.rake ? ` <span class="mute">· rake ${h.rake}</span>` : '') : '';
   $('#winmsg').textContent = h && h.done ? h.winners.map(w => `${v.seats[w.seat]?.name || 'Player'} wins ${w.amount}${w.hand ? ' — ' + w.hand : ''}`).join(' · ') : '';
   $('#log').innerHTML = v.log.slice().reverse().map(esc).join('<br>');
@@ -386,6 +404,9 @@ function sounds(prev, v){
   if (h.done && (!ph || !ph.done) && h.winners.some(w => w.seat === v.mySeat)) SFX.win();
 }
 const confirmSit = m => window.confirm(m);
+const AVS = ['🦈','🐺','🦁','🐯','🦅','🐍','🦊','🐻','🤠','😎','👑','💎','🔥','🎩','🃏','🍀'];
+function renderAv(){ $('#avPick').innerHTML = AVS.map(a => `<span class="avp ${me.avatar === a ? 'on' : ''}" onclick="setAv('${a}')">${a}</span>`).join(''); }
+async function setAv(a){ try { await api('/api/avatar', { avatar: a }); me.avatar = a; renderAv(); } catch(e){ alertMsg(e.message); } }
 async function changePw(){ try { await api('/api/password', { current: $('#pwCur').value, next: $('#pwNew').value }); $('#pwMsg').textContent = '✓ Password changed'; $('#pwCur').value = $('#pwNew').value = ''; } catch(e){ $('#pwMsg').textContent = e.message; } }
 function kindHint(){ $('#kindHint').textContent = $('#rkind').value === 'sng' ? 'Sit-and-go: "Min buy-in" = entry fee, "Max buy-in" = starting tournament stack. Starts when all seats fill; blinds double every 5 min; top finishers split the pot (5% fee).' : 'Cash game: min/max buy-in in chips.'; }
 // ---------- duels ----------
