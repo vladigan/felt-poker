@@ -76,7 +76,9 @@ input:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(246,196,83,.15)}
 input[type=range]{accent-color:var(--gold);padding:0;border:0;background:none}
 #clock{color:var(--gold);font-weight:800}
 .log{font-size:12px;color:var(--mute);max-height:120px;overflow:auto}.chat{max-height:140px;overflow:auto;font-size:13px}
-table.t{width:100%;border-collapse:collapse;font-size:13px}table.t td,table.t th{padding:7px;border-bottom:1px solid #2a2418;text-align:left}table.t th{color:var(--gold);font-weight:600}
+table.t{width:100%;border-collapse:collapse;font-size:13px;display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
+#users td.row{flex-wrap:wrap;min-width:150px}#users input{width:70px!important;padding:8px}#users button{padding:8px 10px}
+.card{position:relative;overflow:hidden}table.t td,table.t th{padding:7px;border-bottom:1px solid #2a2418;text-align:left}table.t th{color:var(--gold);font-weight:600}
 .ptt{background:linear-gradient(180deg,#fb7185,#e11d48 55%,#9f1239);color:#fff;box-shadow:0 4px 0 #6b0f28;user-select:none;-webkit-user-select:none;touch-action:none}
 .ptt.rec{animation:glow 0.6s infinite alternate;background:linear-gradient(180deg,#fde047,#f59e0b)}
 .mbtn{padding:5px 10px;font-size:12px;border-radius:999px}
@@ -92,7 +94,11 @@ table.t{width:100%;border-collapse:collapse;font-size:13px}table.t td,table.t th
 .c.ghost{opacity:.35;filter:grayscale(.4)}
 #allin{font-family:Cinzel,serif;font-weight:800;color:#fb7185;letter-spacing:3px;text-shadow:0 0 14px #e11d48;animation:pulse .6s infinite}
 .roomrow{padding:10px 12px;border-radius:14px;background:linear-gradient(90deg,rgba(246,196,83,.08),transparent);border:1px solid #3a2e1a}
-@media (max-width:520px){.table{height:330px;border-width:10px}.seat{width:84px}.seat .avatar{width:36px;height:36px;font-size:15px}}
+@media (max-width:520px){.table{height:340px;border-width:10px;margin:30px 22px 64px}.seat{width:78px}.seat .avatar{width:34px;height:34px;font-size:15px}
+  .board .c{width:36px;height:52px;font-size:15px}.board .c .s{font-size:18px}.board{min-width:200px}.seat .c{width:26px;height:38px;font-size:11px}}
+.table{margin-bottom:64px}
+.empty.mini{width:26px}
+@media (max-width:520px){.rbtn{font-size:17px;padding:3px 6px}#reacts{flex-wrap:nowrap!important;gap:3px!important}}.empty.mini .box{padding:0;width:22px;height:22px;border-radius:50%;opacity:.35;border-width:1px}
 </style>
 </head>
 <body>
@@ -171,7 +177,7 @@ table.t{width:100%;border-collapse:collapse;font-size:13px}table.t td,table.t th
     <div class="row" style="margin-top:8px"><input id="roomlink" readonly><button class="ghost" onclick="copy('roomlink')">Copy link</button></div>
     <div class="card hidden" id="sngBar" style="text-align:center"></div>
     <div class="table" id="felt"><div class="board"><div id="boardCards"></div><div id="pot" style="margin-top:6px;font-weight:700"></div><div id="winmsg" style="color:var(--gold);font-size:13px"></div></div></div>
-    <div class="row" id="reacts" style="justify-content:center;gap:4px;margin:-4px 0 4px"></div>
+    <div class="row" id="reacts" style="justify-content:center;gap:4px;margin:0 0 6px;flex-wrap:wrap"></div>
     <div class="actions" id="actions"></div>
     <div class="card"><div class="row"><button id="ptt" class="ptt">🎙️ Hold to talk</button><div class="grow mute" id="talking"></div></div>
       <div class="row" style="margin-top:8px"><input id="chatIn" placeholder="Say something" onkeydown="if(event.key==='Enter')sendChat()"><button class="ghost" onclick="sendChat()">Send</button></div>
@@ -328,8 +334,8 @@ function renderTable(){
     const el = document.createElement('div');
     el.style.left = p.x + '%'; el.style.top = p.y + '%';
     if (!s) {
-      el.className = 'seat empty';
-      el.innerHTML = `<div class="box">${v.mySeat < 0 ? '♠ SIT' : 'Open'}</div>`;
+      el.className = 'seat empty' + (v.mySeat >= 0 ? ' mini' : '');
+      el.innerHTML = `<div class="box">${v.mySeat < 0 ? '♠ SIT' : ''}</div>`;
       if (v.mySeat < 0) el.onclick = () => {
         if (v.sng) { if (confirmSit(`Register for ${v.sng.buyIn} chips?`)) emit('sit', { seat: i, amount: 0 }); return; }
         const amt = prompt(`Buy-in (${v.minBuy}-${v.maxBuy})`, v.maxBuy); if (amt) emit('sit', { seat: i, amount: Number(amt) }); };
