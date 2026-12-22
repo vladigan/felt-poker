@@ -2,7 +2,7 @@ const express = require('express');
 const http = require('http');
 const path = require('path');
 const { Server } = require('socket.io');
-const { db, q, code, createUser, adjust, login, refundAllSeats, getSetting, setSetting, useToken, sessionFor } = require('./db');
+const { db, q, code, createUser, adjust, login, refundAllSeats, getSetting, setSetting, useToken, sessionFor, userForToken } = require('./db');
 const tg = require('./telegram');
 const duels = require('./duels');
 const bcrypt = require('bcryptjs');
@@ -13,7 +13,19 @@ const PORT = process.env.PORT || 3000;
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { maxHttpBufferSize: 1e6 });
-app.use(express.json());
+app.use(express.json({ limit: '20kb' }));
+app.set('trust proxy', 'loopback');
+app.use((req, res, next) => {
+  res.set({ 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Permissions-Policy': 'camera=(), geolocation=()' });
+  next();
+});
+// simple in-memory rate limiter: key -> recent timestamps
+const hits = new Map();
+const limited = (key, max, windowMs) => {
+  const now = Date.now(), arr = (hits.get(key) || []).filter(t => now - t < windowMs);
+  arr.push(now); hits.set(key, arr); return arr.length > max;
+};
+setInterval(() => { const now = Date.now(); for (const [k, v] of hits) if (!v.some(t => now - t < 3600e3)) hits.delete(k); }, 600e3);
 // remember the public address (for links the Telegram bot sends)
 app.use((req, res, next) => {
   if (!getSetting('public_url') && req.headers.host && !/^(localhost|127\.)/.test(req.headers.host))
@@ -43,8 +55,9 @@ if (!tables.size) {
 }
 
 // ---------- REST ----------
+const tokenOf = req => (req.headers.authorization || '').replace('Bearer ', '');
 const auth = (req, res, next) => {
-  const u = q.session.get((req.headers.authorization || '').replace('Bearer ', ''));
+  const u = userForToken(tokenOf(req));
   if (!u) return res.status(401).json({ error: 'Log in again' });
   req.user = u; next();
 };
@@ -54,6 +67,7 @@ const pub = u => ({ avatar: u.avatar || null, id: u.id, username: u.username, ba
 
 app.post('/api/signup', (req, res) => {
   try {
+    if (limited('signup:' + req.ip, 5, 3600e3)) throw new Error('Too many sign-ups from here, try again later');
     const { username, password, invite } = req.body;
     if (!/^[A-Za-z0-9_]{3,16}$/.test(username || '')) throw new Error('Username: 3-16 letters, numbers or _');
     if ((password || '').length < 6) throw new Error('Password must be 6+ characters');
@@ -66,11 +80,16 @@ app.post('/api/signup', (req, res) => {
   } catch (e) { fail(res, e); }
 });
 app.post('/api/login', (req, res) => {
+  const name = String(req.body.username || '').toLowerCase();
+  if (limited('login:' + req.ip, 20, 15 * 60e3) || limited('loginu:' + name, 8, 15 * 60e3))
+    return res.status(429).json({ error: 'Too many attempts. Wait 15 minutes, or use /login in the Telegram bot.' });
   const s = login(req.body.username || '', req.body.password || '');
   s ? res.json({ token: s.token, user: pub(s.user) }) : res.status(401).json({ error: 'Wrong username or password' });
 });
 app.get('/api/me', auth, (req, res) => res.json(pub(req.user)));
+app.post('/api/logout', auth, (req, res) => { q.dropSession.run(tokenOf(req)); res.json({ ok: true }); });
 app.post('/api/magic', (req, res) => {
+  if (limited('magic:' + req.ip, 20, 15 * 60e3)) return res.status(429).json({ error: 'Too many attempts' });
   const t = useToken(String(req.body.token || ''), 'login');
   if (!t) return res.status(400).json({ error: 'Login link expired. Send /login to the bot again.' });
   res.json({ token: sessionFor(t.user_id), user: pub(q.userById.get(t.user_id)) });
@@ -88,6 +107,7 @@ app.post('/api/password', auth, (req, res) => {
     if (!bcrypt.compareSync(String(current || ''), req.user.pass_hash)) throw new Error('Current password is wrong');
     if (String(next || '').length < 6) throw new Error('New password must be 6+ characters');
     db.prepare('UPDATE users SET pass_hash=? WHERE id=?').run(bcrypt.hashSync(String(next), 10), req.user.id);
+    q.dropUserSessions.run(req.user.id, tokenOf(req)); // sign out every other device
     res.json({ ok: true });
   } catch (e) { fail(res, e); }
 });
@@ -141,6 +161,9 @@ app.post('/api/rooms', auth, (req, res) => {
     const { name, sb, bb, minBuy, maxBuy, maxSeats, isPrivate, rakePct, rakeCap, game, kind } = req.body;
     const n = v => Math.floor(Number(v));
     const k = kind === 'sng' ? 'sng' : 'cash', g = game === 'omaha' ? 'omaha' : 'holdem';
+    if (!req.user.is_admin && db.prepare('SELECT COUNT(*) n FROM rooms WHERE created_by=? AND created_at>?').get(req.user.id, Date.now() - 86400e3).n >= 5)
+      throw new Error('You can create 5 rooms a day');
+    if (n(bb) > 1e6 || n(maxBuy) > 1e8) throw new Error('Stakes too high');
     if (!(n(sb) > 0 && n(bb) >= n(sb) && n(minBuy) > 0 && n(maxBuy) >= n(bb) * 10 && (k === 'sng' || (n(minBuy) >= n(bb) && n(maxBuy) >= n(minBuy)))))
       throw new Error(k === 'sng' ? 'Tournament: buy-in > 0 and starting stack at least 10 big blinds' : 'Check blinds and buy-ins');
     const seats = Math.min(9, Math.max(2, n(maxSeats) || 9));
@@ -188,7 +211,7 @@ app.post('/api/admin/grant', auth, admin, (req, res) => {
 
 // ---------- realtime ----------
 io.use((sock, next) => {
-  const u = q.session.get(sock.handshake.auth?.token || '');
+  const u = userForToken(sock.handshake.auth?.token);
   if (!u) return next(new Error('auth'));
   sock.data.user = u; next();
 });
@@ -196,41 +219,51 @@ io.on('connection', sock => {
   const uid = sock.data.user.id;
   const fresh = () => q.userById.get(uid);
   const reply = (cb, fn) => { try { fn(); cb?.({ ok: true, balance: fresh().balance }); } catch (e) { cb?.({ error: e.message }); } };
-  const table = () => tables.get(sock.data.room);
+  const table = () => { const t = tables.get(sock.data.room); if (!t) throw new Error('Join a room first'); return t; };
+  const obj = x => (x && typeof x === 'object' ? x : {});
+  const spam = (kind, max, ms) => limited(`${kind}:${uid}`, max, ms);
+  const safe = fn => (...a) => { try { fn(...a); } catch (e) { console.error('socket', e.message); } };
 
-  sock.on('join', (c, cb) => {
+  sock.on('join', safe((c, cb) => {
+    if (typeof cb !== 'function') cb = null;
     const t = tables.get(String(c || '').toUpperCase());
     if (!t) return cb?.({ error: 'Room not found' });
     if (sock.data.room) sock.leave('room:' + sock.data.room);
     sock.data.room = t.code; sock.join('room:' + t.code);
     sock.emit('table', t.view(uid));
     cb?.({ ok: true, balance: fresh().balance });
-  });
-  sock.on('sit', ({ seat, amount }, cb) => reply(cb, () => table().sit(fresh(), seat, amount)));
-  sock.on('topup', ({ amount }, cb) => reply(cb, () => table().topUp(uid, amount)));
-  sock.on('leave', (_, cb) => reply(cb, () => table().leave(uid)));
-  sock.on('back', (_, cb) => reply(cb, () => table().setBack(uid)));
-  sock.on('sitout', (_, cb) => reply(cb, () => table().sitOut(uid)));
-  sock.on('action', ({ type, amount }, cb) => reply(cb, () => table().act(uid, type, amount)));
+  }));
+  const on = (ev, fn) => sock.on(ev, safe((p, cb) => reply(typeof cb === 'function' ? cb : null, () => {
+    if (spam('act', 40, 10e3)) throw new Error('Slow down'); fn(obj(p)); })));
+  on('sit', p => table().sit(fresh(), Number(p.seat), Number(p.amount)));
+  on('topup', p => table().topUp(uid, Number(p.amount)));
+  on('leave', () => table().leave(uid));
+  on('back', () => table().setBack(uid));
+  on('sitout', () => table().sitOut(uid));
+  on('action', p => table().act(uid, String(p.type), p.amount));
   // push-to-talk: short voice clips relayed to everyone else in the room
-  sock.on('voice', ({ data, mime }) => {
-    const t = table(); if (!t || !data || sock.data.user.muted) return;
-    if (data.byteLength > 600000) return;
+  sock.on('voice', safe(p => {
+    const { data, mime } = obj(p); const t = table();
+    if (!data || !Buffer.isBuffer(data) || sock.data.user.muted || data.byteLength > 600000 || spam('voice', 6, 30e3)) return;
     for (const [, other] of io.of('/').sockets)
       if (other !== sock && other.data.room === t.code) other.emit('voice', { from: sock.data.user.username, data, mime: String(mime).slice(0, 60) });
-  });
-  sock.on('react', emoji => {
-    const t = table(); if (!t || sock.data.user.muted || !['😂','🔥','😱','👏','🤡','💀','😤','🫡'].includes(emoji)) return;
+  }));
+  sock.on('react', safe(emoji => {
+    const t = table(); if (sock.data.user.muted || !['😂','🔥','😱','👏','🤡','💀','😤','🫡'].includes(emoji)) return;
     const now = Date.now(); if (now - (sock.data.lastReact || 0) < 1500) return; sock.data.lastReact = now;
     io.to('room:' + t.code).emit('react', { name: sock.data.user.username, emoji });
-  });
-  sock.on('chat', text => {
-    const t = table(); if (!t || !text || sock.data.user.muted) return;
+  }));
+  sock.on('chat', safe(text => {
+    const t = table(); if (typeof text !== 'string' || !text.trim() || sock.data.user.muted || spam('chat', 8, 10e3)) return;
     t.chat.push({ name: sock.data.user.username, text: String(text).slice(0, 200) });
     if (t.chat.length > 50) t.chat.shift();
     broadcast(t);
-  });
+  }));
 });
+setInterval(() => { for (const t of tables.values()) { try { t.sweepAway(); } catch (e) { console.error('sweep', e.message); } } }, 60e3);
+// last line of defense: log instead of crashing (systemd still restarts on real crashes)
+process.on('uncaughtException', e => console.error('uncaught', e));
+process.on('unhandledRejection', e => console.error('unhandled', e));
 
 agents.start(tables, duels);
 duels.setOnChange(() => io.emit('duels'));

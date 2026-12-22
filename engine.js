@@ -120,7 +120,19 @@ class Table {
 
   sitOut(userId) {
     const s = this.seats[this.seatOf(userId)];
-    if (s) { s.sittingOut = true; this.onUpdate(this); }
+    if (s) { s.sittingOut = true; s.awaySince = Date.now(); this.onUpdate(this); }
+  }
+  // cash games: someone away for 10+ minutes is stood up and their chips go back to their bank
+  sweepAway() {
+    if (this.sng) return;
+    let changed = false;
+    this.seats.forEach((s, i) => {
+      if (!s) return;
+      if (!s.sittingOut) { s.awaySince = null; return; }
+      s.awaySince ||= Date.now();
+      if (Date.now() - s.awaySince > 10 * 60e3 && !(this.hand && this.hand.p[i] && !this.hand.done)) { this.note(`${s.name} stood up (away)`); this.cashOut(i); changed = true; }
+    });
+    if (changed) this.onUpdate(this);
   }
 
   // ---------- sit-and-go ----------
@@ -236,6 +248,7 @@ class Table {
       return;
     }
     if (h.toAct !== i) throw new Error('Not your turn');
+    if (type === 'raise' && !Number.isFinite(Number(amount))) throw new Error('Enter a raise amount');
     if (!auto) s.timeouts = 0;
     const toCall = h.currentBet - pl.bet;
 

@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS link_tokens (token TEXT PRIMARY KEY, user_id INTEGER,
 `);
 // migrations for rooms created before rake existed
 for (const col of ['rake_pct REAL', 'rake_cap INTEGER', "game TEXT DEFAULT 'holdem'", "kind TEXT DEFAULT 'cash'"]) { try { db.exec(`ALTER TABLE rooms ADD COLUMN ${col}`); } catch {} }
+try { db.exec('ALTER TABLE sessions ADD COLUMN created INTEGER'); } catch {}
 for (const col of ['board TEXT', 'game TEXT', 'sng_pot INTEGER']) { try { db.exec(`ALTER TABLE hands ADD COLUMN ${col}`); } catch {} }
 for (const col of ['tg_chat_id TEXT', 'tg_username TEXT', 'muted INTEGER DEFAULT 0', 'avatar TEXT']) { try { db.exec(`ALTER TABLE users ADD COLUMN ${col}`); } catch {} }
 const getSetting = k => db.prepare('SELECT value FROM settings WHERE key=?').get(k)?.value;
@@ -48,7 +49,9 @@ function useToken(t, kind) {
   if (r) db.prepare('DELETE FROM link_tokens WHERE token=?').run(t);
   return r;
 }
-function sessionFor(userId) { const token = crypto.randomBytes(24).toString('hex'); q.newSession.run(token, userId); return token; }
+function sessionFor(userId) { const token = crypto.randomBytes(24).toString('hex'); q.newSession.run(token, userId, Date.now()); return token; }
+const SESSION_TTL = 30 * 86400e3;
+const userForToken = t => t ? q.session.get(String(t), Date.now() - SESSION_TTL) : null;
 
 
 const code = (n = 6) => crypto.randomBytes(8).toString('base64url').replace(/[-_]/g, '').slice(0, n).toUpperCase();
@@ -61,8 +64,11 @@ const q = {
   insertUser: db.prepare('INSERT INTO users (username,pass_hash,balance,invite_code,referred_by,is_admin,created_at) VALUES (?,?,?,?,?,?,?)'),
   addBal: db.prepare('UPDATE users SET balance=balance+? WHERE id=?'),
   log: db.prepare('INSERT INTO ledger (user_id,delta,reason,ts) VALUES (?,?,?,?)'),
-  session: db.prepare('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?'),
-  newSession: db.prepare('INSERT INTO sessions (token,user_id) VALUES (?,?)'),
+  // sessions last 30 days; older rows (and pre-expiry rows) are treated as expired
+  session: db.prepare('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.created>?'),
+  newSession: db.prepare('INSERT INTO sessions (token,user_id,created) VALUES (?,?,?)'),
+  dropSession: db.prepare('DELETE FROM sessions WHERE token=?'),
+  dropUserSessions: db.prepare('DELETE FROM sessions WHERE user_id=? AND token!=?'),
   rooms: db.prepare('SELECT * FROM rooms ORDER BY id'),
   roomByCode: db.prepare('SELECT * FROM rooms WHERE code=?'),
   insertRoom: db.prepare('INSERT INTO rooms (code,name,sb,bb,min_buy,max_buy,max_seats,is_private,created_by,created_at,rake_pct,rake_cap,game,kind) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)'),
@@ -94,7 +100,7 @@ function login(username, password) {
   const u = q.userByName.get(username);
   if (!u || !bcrypt.compareSync(password, u.pass_hash)) return null;
   const token = crypto.randomBytes(24).toString('hex');
-  q.newSession.run(token, u.id);
+  q.newSession.run(token, u.id, Date.now());
   return { token, user: u };
 }
 
@@ -109,4 +115,4 @@ function refundAllSeats() {
   tx();
 }
 
-module.exports = { db, q, code, createUser, adjust, login, refundAllSeats, getSetting, setSetting, newToken, useToken, sessionFor };
+module.exports = { userForToken, db, q, code, createUser, adjust, login, refundAllSeats, getSetting, setSetting, newToken, useToken, sessionFor };

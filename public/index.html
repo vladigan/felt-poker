@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0b1410">
-<link rel="manifest" href="/manifest.json">
+<link rel="manifest" href="/manifest.json"><link rel="apple-touch-icon" href="/icon-192.png"><link rel="icon" href="/icon-192.png">
 <title>Felt</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Inter:wght@400;600;800&display=swap');
@@ -102,6 +102,7 @@ table.t{width:100%;border-collapse:collapse;font-size:13px;display:block;overflo
 </style>
 </head>
 <body>
+<div id="netBar" class="hidden" style="position:fixed;top:0;left:0;right:0;z-index:50;background:#9f1239;color:#fff;text-align:center;padding:6px;font-weight:700">Reconnecting…</div>
 <div class="wrap">
   <!-- AUTH -->
   <div id="auth" class="hidden">
@@ -210,13 +211,16 @@ async function magicLogin(){
 async function doLogin(){ try{ const r = await api('/api/login',{username:$('#lu').value,password:$('#lp').value}); setSession(r);}catch(e){$('#aerr').textContent=e.message} }
 async function doSignup(){ try{ const r = await api('/api/signup',{invite:$('#si').value,username:$('#su').value,password:$('#sp').value}); setSession(r);}catch(e){$('#aerr').textContent=e.message} }
 function setSession(r){ token=r.token; localStorage.setItem('felt_token',token); boot(); }
-function logout(){ localStorage.removeItem('felt_token'); location.href='/'; }
+async function logout(){ try { await api('/api/logout', {}); } catch {} localStorage.removeItem('felt_token'); location.href='/'; }
 
 async function boot(){
   await magicLogin();
   if (!token) return show('auth');
   try { me = await api('/api/me'); } catch { return show('auth'); }
   sock = io({ auth: { token } });
+  sock.on('connect_error', e => { if (e.message === 'auth') { localStorage.removeItem('felt_token'); location.href = '/'; } });
+  sock.on('disconnect', () => $('#netBar').classList.remove('hidden'));
+  sock.on('connect', () => $('#netBar').classList.add('hidden'));
   sock.on('table', v => { const prev = view; view = v; sounds(prev, v); renderTable(); });
   sock.on('react', ({ name, emoji }) => {
     if (muted.has(name) || !view) return; const i = view.seats.findIndex(s => s && s.name === name);
@@ -473,6 +477,7 @@ function setupPtt(){
   b.addEventListener('pointerdown', start); b.addEventListener('pointerup', stop); b.addEventListener('pointerleave', stop); b.addEventListener('pointercancel', stop);
 }
 function sendChat(){ const t = $('#chatIn').value.trim(); if (t) { sock.emit('chat', t); $('#chatIn').value = ''; } }
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 boot();
 </script>
 </body>
